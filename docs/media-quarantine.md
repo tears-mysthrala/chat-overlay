@@ -33,9 +33,13 @@ excesivo: se rechaza. Los originales nunca se copian al bucket público.
 Cada job usa imagen inmutable por ID, usuario 65532, rootfs readonly, sin red,
 capabilities, privilegios nuevos, credenciales, datos de otros perfiles ni socket
 Docker. Solo monta el archivo de entrada readonly. Salida/tmp son tmpfs privados
-noexec/nosuid; 1 CPU, 256 MiB, sin swap adicional y 32 PID. Logs se limitan a 64 KiB.
-El decoder comparte un deadline de nueve segundos; el launcher tiene diez y
-retira el contenedor incluso ante timeout. Un fallo de retirada no devuelve éxito.
+noexec/nosuid, 1 CPU, 256 MiB, sin swap adicional y 32 PID. El coordinador lee
+en paralelo ambas salidas del cliente Docker. Limita los logs, los mensajes de
+control y stderr a 64 KiB por flujo. Para los bytes normalizados aplica el
+límite de cada categoría. Al detectar exceso interrumpe el cliente y rechaza el
+resultado. El decoder dispone de nueve segundos y el lanzador de diez. Al terminar,
+incluso por timeout, el lanzador reserva hasta cinco segundos adicionales para
+retirar el contenedor. Un fallo de retirada no devuelve éxito.
 
 El launcher es servicio confiable del operador: su acceso al daemon Docker **no**
 pertenece al backend HTTP ni al contenedor que decodifica. Root/daemon/host
@@ -98,7 +102,9 @@ ni liberar cuota al retirar el decoder. La conciliación de datos previos sigue 
 
 El 26-12-2026 Kalista autorizó cambiar el wrapper dentro de la imagen
 aislada a Elixir 1.20.5 / OTP 29.2.1, sobre Alpine 3.25.1 por digest.
-`scripts/decoder` se compila por separado. El contenedor sigue recibiendo un
+`scripts/decoder` se compila por separado. Tanto el proceso principal como el
+lector de salida arrancan la misma función fija con `-s Elixir.MediaDecoder main`.
+OTP recibe los datos del trabajo después de `-extra`. El contenedor recibe un
 tipo cerrado, un SHA-256 y una entrada de solo lectura. Los puertos de OTP
 invocan FFprobe y FFmpeg con rutas y argumentos fijos. Se acota su salida
 a 64 KiB y se comparte el plazo entre ambos. La resolución de nombres solo
@@ -123,7 +129,7 @@ El decoder construye la cabecera WAV canónica a partir de PCM16 completo.
 Valida de forma independiente dimensiones, orden, CRC y descompresión acotada
 del PNG o la estructura y longitud del WAV. Las ocho regresiones de CPython
 quedan en una etapa de herramientas que genera el inventario de FFmpeg. La
-imagen final solo recibe el JSON, los binarios, su licencia y el release OTP.
+imagen final recibe el JSON, los binarios, su licencia, el release OTP y su lanzador.
 Se preservan el manifiesto y los checksums históricos en el repositorio.
 
 CI verifica por separado el tar de octubre y los ocho hashes del runtime

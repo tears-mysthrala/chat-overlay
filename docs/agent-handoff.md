@@ -1,5 +1,7 @@
 # Handoff F2 — issue #17 (Panel de Creador, Capability Tokens, Módulo Multimedia R2 y URLs Externas)
 
+> #34, #49 y #50 · 26-12-2026. Tras la revisión de la PR #91, el decoder arranca una función fija de OTP y el coordinador limita ambas salidas del cliente Docker durante la lectura. Pasaron 31 pruebas por imagen en Linux local. [Alcance de la compactación, ID y resultados](workflows/f2-security/runs/2026-12-26-ci.md). Verificar CI y escaneo del nuevo commit. Sin autorización de operación.
+
 > #34, #49 y #50 · 26-12-2026. En `acb4485` pasaron los nueve controles obligatorios de la PR #91. La [guía de cuarentena](workflows/media-quarantine/procedure.md) ahora distingue los ID de la candidata y del archivo retirado al probarlos y auditarlos. La imagen retirada sigue sin autorización de uso operativo.
 
 > #34 · 26-12-2026. La PR #91 aplaza el barrido de borrados hasta el primer vencimiento posible y consulta las plataformas al entregar cada lote SSE. La prueba del custodio genera los certificados con la etapa `build`. Pasaron localmente 334 pruebas por semilla y el aislamiento de la imagen. [Mediciones y límites](workflows/deployment/runs/2026-12-26-store.md#barreras-de-borrado-y-entrega-sse). Comprobar la CI del nuevo commit antes de integrar.

@@ -56,6 +56,7 @@ RUN apk add --no-cache \
     apk-tools=3.0.15-r0 libapk=3.0.15-r0 \
     zlib=1.4-r0 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0
 COPY --from=decoder /decoder/_build/prod/rel/decoder /app
+COPY --chmod=0555 scripts/decoder/run /app/bin/run-decoder
 COPY --from=build /opt/ffmpeg/bin/ /usr/local/bin/
 COPY --from=build /source/COPYING.LGPLv2.1 /usr/share/licenses/ffmpeg/COPYING.LGPLv2.1
 COPY --from=inventory /tmp/media-components.json /usr/share/media-components.json
@@ -67,4 +68,4 @@ LABEL org.opencontainers.image.source="https://github.com/FFmpeg/FFmpeg" \
 USER 65532:65532
 ENV HOME=/tmp RELEASE_DISTRIBUTION=none RELEASE_TMP=/tmp ERL_CRASH_DUMP=/dev/null \
     ERL_INETRC=/app/inetrc ERL_FLAGS="+S 1:1 +A 1 +SDcpu 1:1 +SDio 1"
-ENTRYPOINT ["/app/bin/decoder", "eval", "MediaDecoder.main()"]
+ENTRYPOINT ["/app/bin/run-decoder"]

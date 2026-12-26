@@ -11,11 +11,13 @@ defmodule MediaDecoder do
   @image_magic <<137, "PNG\r\n", 26, 10>>
 
   def main do
-    case System.argv() do
+    # Only arguments after the fixed Erlang -extra boundary are job data.
+    case Enum.map(:init.get_plain_arguments(), &List.to_string/1) do
       ["--read-output", category] when is_map_key(@limits, category) ->
         data = read!(destination(category), @limits[category])
         :ok = :io.setopts(:standard_io, encoding: :latin1)
-        IO.binwrite(:stdio, data)
+        :ok = IO.binwrite(:stdio, data)
+        System.halt(0)
 
       [category, expected, "--hold"] when is_map_key(@limits, category) ->
         deadline = now() + 9_000
@@ -42,6 +44,7 @@ defmodule MediaDecoder do
         )
 
         Process.sleep(3_600_000)
+        System.halt(0)
 
       _ ->
         reject("invalid_job")
