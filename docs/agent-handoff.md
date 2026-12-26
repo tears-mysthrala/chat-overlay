@@ -1,5 +1,7 @@
 # Handoff F2 — issue #17 (Panel de Creador, Capability Tokens, Módulo Multimedia R2 y URLs Externas)
 
+> #34 · 26-12-2026. La PR #91 aplaza el barrido de borrados hasta el primer vencimiento posible y consulta las plataformas al entregar cada lote SSE. La prueba del custodio genera los certificados con la etapa `build`. Pasaron localmente 334 pruebas por semilla y el aislamiento de la imagen. [Mediciones y límites](workflows/deployment/runs/2026-12-26-store.md#barreras-de-borrado-y-entrega-sse). Comprobar la CI del nuevo commit antes de integrar.
+
 > #34, #49, #50 y #70 · 26-12-2026. [Reparación de CI y pruebas locales](workflows/f2-security/runs/2026-12-26-ci.md). Sin VEX activo. El decoder anterior está retirado y el candidato no tiene aprobación para operar. No activar ni publicar desde esta PR.
 
 > #34 · 26-12-2026. La rama `fix/34-store-compute` reduce el trabajo por lectura de Store. [Medición local y límites](workflows/deployment/runs/2026-12-26-store.md). La prueba de 30 segundos no sustituye las de 4 y 24 horas. Sin despliegue.

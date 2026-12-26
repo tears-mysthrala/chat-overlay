@@ -118,8 +118,10 @@ jobs:
         run: docker build -t chat-overlay:review .
       - name: Verify hardened runtime
         run: python3 scripts/smoke_image.py chat-overlay:review
-      - name: Build synthetic custodian fixture tools
-        run: docker build --target validation -t chat-overlay:custodian-fixtures .
+      # Only sh and OpenSSL are needed to create test certificates. The release
+      # build above already built this stage. Both services use the release ID.
+      - name: Reuse the release builder for synthetic custodian certificates
+        run: docker build --target build -t chat-overlay:custodian-fixtures .
       - name: Verify separated release processes
         run: python3 scripts/check_custodian_isolation.py --image chat-overlay:review --validation chat-overlay:custodian-fixtures --output output/audit/custodian-isolation.json
       - name: Install SBOM schema validator (development only)
