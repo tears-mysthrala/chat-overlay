@@ -96,6 +96,40 @@ defmodule ChatOverlay.StoreTest do
     assert Store.read(s, Store.read(s).cursor).events == []
   end
 
+  test "replay starts exactly at the retained boundary and returns the ordered suffix", %{
+    store: s
+  } do
+    for n <- 1..400, do: assert(:ok == Store.ingest(s, message(n)))
+    %{epoch: epoch, sequence: last} = :sys.get_state(s)
+    first = last - 511
+    events = Store.read(s, "#{epoch}:#{first - 1}").events
+    assert Enum.map(events, & &1["local_sequence"]) == Enum.to_list(first..last)
+    assert Store.read(s, "#{epoch}:#{last - 2}").events == Enum.take(events, -2)
+
+    for seq <- [first - 2, last + 1] do
+      assert [%{"event" => "reset"}, %{"event" => "snapshot"}] =
+               Store.read(s, "#{epoch}:#{seq}").events
+    end
+  end
+
+  test "expiry drops only the oldest prefix and preserves a refreshed message", %{store: s} do
+    for n <- 1..3, do: assert(:ok == Store.ingest(s, message(n)))
+    assert :ok = Store.ingest(s, message(1, event_id: "fresh", text: "new"))
+    cursor = Store.read(s).cursor
+    past = System.monotonic_time(:millisecond) - 1
+
+    :sys.replace_state(s, fn state ->
+      [oldest | rest] = state.messages
+      %{state | messages: [%{oldest | expires: past} | rest]}
+    end)
+
+    assert [%{"event" => "reset"}, %{"payload" => %{"messages" => messages}}] =
+             Store.read(s, cursor).events
+
+    assert Enum.map(messages, & &1["upstream_id"]) == ["event-3", "fresh"]
+    assert :sys.get_state(s).ring == []
+  end
+
   test "expiry replaces visible state and replay ends in that snapshot", %{store: s} do
     Store.ingest(s, message(1))
     cursor = Store.read(s).cursor
