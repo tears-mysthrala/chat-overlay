@@ -130,6 +130,33 @@ defmodule ChatOverlay.StoreTest do
     assert :sys.get_state(s).ring == []
   end
 
+  test "expired replay head resets the cursor while a newer message stays live", %{store: s} do
+    assert :ok = Store.ingest(s, message(1))
+    deletion = Event.new("twitch", "one", "delete_message", "delete", %{"message_id" => "1"})
+    assert :ok = Store.ingest(s, deletion)
+    assert :ok = Store.ingest(s, message(2))
+    cursor = Store.read(s).cursor
+    past = System.monotonic_time(:millisecond) - 1
+
+    :sys.replace_state(s, fn state ->
+      [%{event: %{"event" => "delete_message"}} = oldest | rest] = state.ring
+      %{state | ring: [%{oldest | expires: past} | rest]}
+    end)
+
+    result = Store.read(s, cursor)
+
+    assert [
+             %{"event" => "reset"},
+             %{
+               "event" => "snapshot",
+               "payload" => %{"messages" => [%{"upstream_id" => "event-2"}]}
+             }
+           ] = result.events
+
+    assert :sys.get_state(s).ring == []
+    assert Store.read(s, result.cursor).events == []
+  end
+
   test "expiry replaces visible state and replay ends in that snapshot", %{store: s} do
     Store.ingest(s, message(1))
     cursor = Store.read(s).cursor
