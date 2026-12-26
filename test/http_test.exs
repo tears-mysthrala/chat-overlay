@@ -96,6 +96,45 @@ defmodule ChatOverlay.HTTPTest do
     ChatOverlay.TestClient.close(first_conn)
   end
 
+  test "an open SSE overlay uses the current platform filter on each batch", %{port: port} do
+    profiles = Config.profiles()
+    on_exit(fn -> Application.put_env(:chat_overlay, :profiles, profiles) end)
+
+    profile = %{
+      "handle" => "filtered",
+      "overlay_platforms" => ["twitch"],
+      "sources" => [
+        %{"platform" => "twitch", "channel" => "first"},
+        %{"platform" => "kick", "channel" => "second"}
+      ]
+    }
+
+    store = start_supervised!({Store, profile})
+    Application.put_env(:chat_overlay, :profiles, [profile | profiles])
+    conn = connection(port)
+
+    try do
+      ref = ChatOverlay.TestClient.get(conn, "/events/filtered?view=overlay")
+      assert {:response, :nofin, 200, _} = ChatOverlay.TestClient.await(conn, ref)
+      assert read_batch(conn, ref, "") =~ ~s("event":"snapshot")
+
+      updated = Map.put(profile, "overlay_platforms", ["kick"])
+      Application.put_env(:chat_overlay, :profiles, [updated | profiles])
+
+      assert :ok =
+               Store.ingest(store, ChatOverlay.Event.source_state("twitch", "first", "offline"))
+
+      assert read_batch(conn, ref, "") =~ ~s("events":[])
+
+      assert :ok =
+               Store.ingest(store, ChatOverlay.Event.source_state("kick", "second", "available"))
+
+      assert read_batch(conn, ref, "") =~ ~s("platform":"kick")
+    after
+      ChatOverlay.TestClient.close(conn)
+    end
+  end
+
   test "viewer lifecycle, source crash recovery and isolation", %{port: port} do
     a = Config.profile("test")["sources"] |> hd()
     b = Config.profile("other")["sources"] |> hd()

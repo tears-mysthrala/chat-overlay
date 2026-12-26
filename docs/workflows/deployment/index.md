@@ -1,5 +1,7 @@
 # Despliegue
 
+- [Coste de lectura de Store, 26-12-2026](runs/2026-12-26-store.md) · Refs #34. Prueba local previa al despliegue.
+
 - [Corte custodio e interfaz 2026-10-08](runs/2026-10-08-custodian-cutover-ui.md): separación desplegada y firewall/secretos/datos verificados; diseño local en validación, OAuth/OBS posteriores al corte pendientes.
 
 - [Custodio privado 2026-10-07](runs/2026-10-07-private-custodian.md): ADR0008

@@ -292,14 +292,18 @@ def serve(coordinator, token, port):
 
 if __name__ == "__main__":
     import sys
+    from pathlib import Path
+    from decoder_vex import verify_release
     os.umask(0o077)
+    if sys.argv[1:] not in ([], ["--compact-sealed"]):
+        raise ValueError("invalid_operator_command")
+    if not sys.argv[1:]:
+        verify_release(Path(__file__).resolve().parent.parent, os.environ["MEDIA_VALIDATOR_IMAGE"])
     quarantine = S3(os.environ["R2_ENDPOINT"], os.environ["R2_QUARANTINE_BUCKET"], os.environ["COORD_QUARANTINE_ACCESS_KEY"], os.environ["COORD_QUARANTINE_SECRET"])
     public = S3(os.environ["R2_ENDPOINT"], os.environ["R2_BUCKET"], os.environ["COORD_PUBLIC_ACCESS_KEY"], os.environ["COORD_PUBLIC_SECRET"])
     service = Coordinator(quarantine, public, os.environ["MEDIA_VALIDATOR_IMAGE"], os.environ["MEDIA_COORDINATOR_JOURNAL"], sealed=os.environ.get("MEDIA_UPLOADS_SEALED") == "1")
     if sys.argv[1:] == ["--compact-sealed"]:
         service.compact_sealed()
         print("sealed journal compacted")
-    elif sys.argv[1:]:
-        raise ValueError("invalid_operator_command")
     else:
         serve(service, os.environ["MEDIA_COORDINATOR_TOKEN"], int(os.environ.get("MEDIA_COORDINATOR_PORT", "4199"))).serve_forever()

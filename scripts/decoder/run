@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+# Mix writes the ERTS and release versions into the immutable release tree.
+versions=$(cat /app/releases/start_erl.data)
+exec "/app/erts-${versions%% *}/bin/erl" -noshell \
+  -boot "/app/releases/${versions#* }/start" -boot_var RELEASE_LIB /app/lib \
+  -s Elixir.MediaDecoder main -extra "$@"

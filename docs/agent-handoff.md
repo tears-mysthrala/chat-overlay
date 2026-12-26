@@ -1,5 +1,17 @@
 # Handoff F2 — issue #17 (Panel de Creador, Capability Tokens, Módulo Multimedia R2 y URLs Externas)
 
+> #34, #49 y #50 · 26-12-2026. Tras la revisión de la PR #91, el decoder arranca una función fija de OTP y el coordinador limita ambas salidas del cliente Docker durante la lectura. Pasaron 31 pruebas por imagen en Linux local. [Alcance de la compactación, ID y resultados](workflows/f2-security/runs/2026-12-26-ci.md). Verificar CI y escaneo del nuevo commit. Sin autorización de operación.
+
+> #34, #49 y #50 · 26-12-2026. En `acb4485` pasaron los nueve controles obligatorios de la PR #91. La [guía de cuarentena](workflows/media-quarantine/procedure.md) ahora distingue los ID de la candidata y del archivo retirado al probarlos y auditarlos. La imagen retirada sigue sin autorización de uso operativo.
+
+> #34 · 26-12-2026. La PR #91 aplaza el barrido de borrados hasta el primer vencimiento posible y consulta las plataformas al entregar cada lote SSE. La prueba del custodio genera los certificados con la etapa `build`. Pasaron localmente 334 pruebas por semilla y el aislamiento de la imagen. [Mediciones y límites](workflows/deployment/runs/2026-12-26-store.md#barreras-de-borrado-y-entrega-sse). Comprobar la CI del nuevo commit antes de integrar.
+
+> #34, #49, #50 y #70 · 26-12-2026. [Reparación de CI y pruebas locales](workflows/f2-security/runs/2026-12-26-ci.md). Sin VEX activo. El decoder anterior está retirado y el candidato no tiene aprobación para operar. No activar ni publicar desde esta PR.
+
+> #34 · 26-12-2026. La rama `fix/34-store-compute` reduce el trabajo por lectura de Store. [Medición local y límites](workflows/deployment/runs/2026-12-26-store.md). La prueba de 30 segundos no sustituye las de 4 y 24 horas. Sin despliegue.
+>
+> Tras la revisión de la PR #91, las 14 pruebas de Store pasaron en Windows con semillas 0 y 424242. La nueva comprueba que al caducar un borrado en el búfer de replay se reinicia el cursor y se conserva el mensaje posterior. Al omitir en memoria esa comprobación de caducidad cuando quedaban mensajes visibles, solo falló la prueba nueva.
+
 > #51: aceptación conciliada en [persistencia](workflows/deployment/runs/2026-10-09-persistence-acceptance.md); cerrado por PR #78 (main65a22e5), sin nuevo despliegue.
 > #40: EIO/SIGKILL durante staging PASS en [ensayo](workflows/deployment/runs/2026-10-09-recovery-faults.md), cierre pendiente de integración. Herramientas/ensayo/procedimiento conciliados en [recuperación](workflows/deployment/runs/2026-10-09-recovery-acceptance.md); operación continua #38 sigue pendiente.
 > Actualización 09-10-2026: #64 cerrado por PR #76 (main54671c1), sin nuevo despliegue.

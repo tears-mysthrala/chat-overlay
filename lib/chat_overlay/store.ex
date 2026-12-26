@@ -38,6 +38,7 @@ defmodule ChatOverlay.Store do
        seen: %{},
        seen_order: :queue.new(),
        barriers: %{},
+       next_barrier_expiry: nil,
        sources: MapSet.new(Enum.map(opts[:sources] || [], &{&1["platform"], &1["channel"]}))
      }}
   end
@@ -95,23 +96,18 @@ defmodule ChatOverlay.Store do
 
   def handle_call({:read, cursor}, _, s) do
     s = expire(s)
+    latest = cursor(s)
 
     reply =
       cond do
-        cursor == cursor(s) ->
-          %{cursor: cursor(s), events: []}
+        cursor == latest ->
+          %{cursor: latest, events: []}
 
-        recoverable?(s, cursor) ->
-          {_, seq} = parse_cursor(cursor)
-
-          %{
-            cursor: cursor(s),
-            events:
-              s.ring |> Enum.filter(&(&1.event["local_sequence"] > seq)) |> Enum.map(& &1.event)
-          }
+        events = replay(s, cursor) ->
+          %{cursor: latest, events: events}
 
         true ->
-          %{cursor: cursor(s), events: [reset(s), snapshot(s)]}
+          %{cursor: latest, events: [reset(s), snapshot(s)]}
       end
 
     {:reply, reply, s}
@@ -141,13 +137,11 @@ defmodule ChatOverlay.Store do
         end
       )
 
-    exists = Enum.any?(s.messages, &(&1.key == key))
-
     cond do
       blocked ->
         {:error, :deleted}
 
-      type == "replace" and not exists ->
+      type == "replace" and not Enum.any?(s.messages, &(&1.key == key)) ->
         {:error, :missing_message}
 
       true ->
@@ -220,7 +214,7 @@ defmodule ChatOverlay.Store do
           nil -> at
         end
 
-      barrier = {now() + @history_ms, at}
+      expires = now() + @history_ms
 
       {:ok,
        %{
@@ -230,16 +224,21 @@ defmodule ChatOverlay.Store do
                reject.(m) and
                  (e["event"] == "delete_message" or older?(m.event["occurred_at"], at))
              end),
-           barriers: Map.put(s.barriers, key, barrier),
+           barriers: Map.put(s.barriers, key, {expires, at}),
+           # One monotonic TTL. Refreshing the oldest key can only make this
+           # deadline early, in which case the next sweep will correct it.
+           next_barrier_expiry: s.next_barrier_expiry || expires,
            ring: [],
            sequence: s.sequence + 1
        }}
     else
       # Fail closed under deletion floods: compact into one channel barrier,
       # clear that source and change epoch so every viewer receives the new state.
+      expires = now() + @history_ms
+
       barriers =
         Map.new(s.sources, fn src ->
-          {{:channel, src}, {now() + @history_ms, e["received_at"]}}
+          {{:channel, src}, {expires, e["received_at"]}}
         end)
 
       states =
@@ -252,6 +251,7 @@ defmodule ChatOverlay.Store do
          s
          | messages: [],
            barriers: barriers,
+           next_barrier_expiry: expires,
            epoch: Base.url_encode64(:crypto.strong_rand_bytes(18), padding: false),
            sequence: 0,
            ring: [],
@@ -307,16 +307,35 @@ defmodule ChatOverlay.Store do
     }
   end
 
+  defp expire_barriers(s, t) do
+    {barriers, deadline} =
+      Enum.reduce(s.barriers, {s.barriers, nil}, fn {key, {expires, _}}, {kept, earliest} ->
+        cond do
+          expires <= t -> {Map.delete(kept, key), earliest}
+          is_nil(earliest) or expires < earliest -> {kept, expires}
+          true -> {kept, earliest}
+        end
+      end)
+
+    %{s | barriers: barriers, next_barrier_expiry: deadline}
+  end
+
   defp expire(s) do
     t = now()
-    messages = Enum.filter(s.messages, &(&1.expires > t))
-    barriers = Map.reject(s.barriers, fn {_, {expires, _}} -> expires <= t end)
-    next = %{s | messages: messages, barriers: barriers}
+    s = if s.next_barrier_expiry && s.next_barrier_expiry <= t, do: expire_barriers(s, t), else: s
 
-    if length(messages) != length(s.messages) or Enum.any?(s.ring, &(&1.expires <= t)),
-      do: %{next | sequence: s.sequence + 1, ring: []},
-      else: next
+    # Both lists append in monotonic time with one TTL. Replacements move to
+    # the end, and deletions preserve order. Only a prefix can have expired.
+    if expired_head?(s.messages, t) or expired_head?(s.ring, t) do
+      messages = Enum.drop_while(s.messages, &(&1.expires <= t))
+      %{s | messages: messages, sequence: s.sequence + 1, ring: []}
+    else
+      s
+    end
   end
+
+  defp expired_head?([], _), do: false
+  defp expired_head?([first | _], t), do: first.expires <= t
 
   defp snapshot(s),
     do: %{
@@ -337,15 +356,18 @@ defmodule ChatOverlay.Store do
       "payload" => %{"reason" => "cursor_unavailable", "epoch" => s.epoch}
     }
 
-  defp recoverable?(%{ring: []}, _), do: false
+  defp replay(%{ring: []}, _), do: nil
 
-  defp recoverable?(s, cursor) do
+  defp replay(s, cursor) do
+    # Sequences are contiguous within a ring. Any gap clears it first.
+    oldest_cursor = hd(s.ring).event["local_sequence"] - 1
+
     case parse_cursor(cursor) do
-      {epoch, seq} ->
-        epoch == s.epoch and seq >= hd(s.ring).event["local_sequence"] - 1 and seq <= s.sequence
+      {epoch, seq} when epoch == s.epoch and seq >= oldest_cursor and seq <= s.sequence ->
+        s.ring |> Enum.drop(seq - oldest_cursor) |> Enum.map(& &1.event)
 
       _ ->
-        false
+        nil
     end
   end
 

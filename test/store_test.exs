@@ -96,6 +96,67 @@ defmodule ChatOverlay.StoreTest do
     assert Store.read(s, Store.read(s).cursor).events == []
   end
 
+  test "replay starts exactly at the retained boundary and returns the ordered suffix", %{
+    store: s
+  } do
+    for n <- 1..400, do: assert(:ok == Store.ingest(s, message(n)))
+    %{epoch: epoch, sequence: last} = :sys.get_state(s)
+    first = last - 511
+    events = Store.read(s, "#{epoch}:#{first - 1}").events
+    assert Enum.map(events, & &1["local_sequence"]) == Enum.to_list(first..last)
+    assert Store.read(s, "#{epoch}:#{last - 2}").events == Enum.take(events, -2)
+
+    for seq <- [first - 2, last + 1] do
+      assert [%{"event" => "reset"}, %{"event" => "snapshot"}] =
+               Store.read(s, "#{epoch}:#{seq}").events
+    end
+  end
+
+  test "expiry drops only the oldest prefix and preserves a refreshed message", %{store: s} do
+    for n <- 1..3, do: assert(:ok == Store.ingest(s, message(n)))
+    assert :ok = Store.ingest(s, message(1, event_id: "fresh", text: "new"))
+    cursor = Store.read(s).cursor
+    past = System.monotonic_time(:millisecond) - 1
+
+    :sys.replace_state(s, fn state ->
+      [oldest | rest] = state.messages
+      %{state | messages: [%{oldest | expires: past} | rest]}
+    end)
+
+    assert [%{"event" => "reset"}, %{"payload" => %{"messages" => messages}}] =
+             Store.read(s, cursor).events
+
+    assert Enum.map(messages, & &1["upstream_id"]) == ["event-3", "fresh"]
+    assert :sys.get_state(s).ring == []
+  end
+
+  test "expired replay head resets the cursor while a newer message stays live", %{store: s} do
+    assert :ok = Store.ingest(s, message(1))
+    deletion = Event.new("twitch", "one", "delete_message", "delete", %{"message_id" => "1"})
+    assert :ok = Store.ingest(s, deletion)
+    assert :ok = Store.ingest(s, message(2))
+    cursor = Store.read(s).cursor
+    past = System.monotonic_time(:millisecond) - 1
+
+    :sys.replace_state(s, fn state ->
+      [%{event: %{"event" => "delete_message"}} = oldest | rest] = state.ring
+      %{state | ring: [%{oldest | expires: past} | rest]}
+    end)
+
+    result = Store.read(s, cursor)
+
+    assert [
+             %{"event" => "reset"},
+             %{
+               "event" => "snapshot",
+               "payload" => %{"messages" => [%{"upstream_id" => "event-2"}]}
+             }
+           ] = result.events
+
+    assert :sys.get_state(s).ring == []
+    assert Store.read(s, result.cursor).events == []
+  end
+
   test "expiry replaces visible state and replay ends in that snapshot", %{store: s} do
     Store.ingest(s, message(1))
     cursor = Store.read(s).cursor
@@ -128,6 +189,66 @@ defmodule ChatOverlay.StoreTest do
     Store.ingest(s, message(1))
     assert :ok = Store.ingest(s, put_in(replacement, ["payload", "message", "text"], "Edited"))
     assert [%{"payload" => %{"text" => "Edited"}}] = visible(s)
+  end
+
+  test "a due sweep drops only expired barriers and schedules the next live one", %{store: s} do
+    for id <- ["1", "2"] do
+      deletion = Event.new("twitch", "one", "delete_message", "del-#{id}", %{"message_id" => id})
+      assert :ok = Store.ingest(s, deletion)
+    end
+
+    cursor = Store.read(s).cursor
+    state = :sys.get_state(s)
+    key1 = {:message, {{"twitch", "one"}, nil, "1"}}
+    key2 = {:message, {{"twitch", "one"}, nil, "2"}}
+    assert {first, _} = Map.fetch!(state.barriers, key1)
+    assert state.next_barrier_expiry == first
+    {second, _} = Map.fetch!(state.barriers, key2)
+
+    expire_barrier(s, key1)
+    assert Store.read(s, cursor).events == []
+    assert :sys.get_state(s).next_barrier_expiry == second
+    assert :ok = Store.ingest(s, message(1))
+    assert {:error, :deleted} = Store.ingest(s, message(2))
+
+    expire_barrier(s, key2)
+    send(s, :expire)
+    assert %{barriers: barriers, next_barrier_expiry: nil} = :sys.get_state(s)
+    assert barriers == %{}
+    assert :ok = Store.ingest(s, message(2))
+  end
+
+  test "an early sweep after refreshing a deletion keeps the new expiry and cutoff", %{store: s} do
+    delete = fn id, at ->
+      Event.new("twitch", "one", "delete_author", id, %{"author_id" => "author"}, occurred_at: at)
+    end
+
+    assert :ok = Store.ingest(s, delete.("new", "2026-09-20T12:00:00Z"))
+    key = {:author, {"twitch", "one"}, "author"}
+    # Model a refresh just before the old deadline, without racing the periodic timer.
+    :sys.replace_state(s, fn state ->
+      expires = System.monotonic_time(:millisecond) + 60_000
+      put_barrier_deadline(state, key, expires)
+    end)
+
+    assert :ok = Store.ingest(s, delete.("late", "2026-09-20T11:00:00Z"))
+    state = :sys.get_state(s)
+    {renewed, "2026-09-20T12:00:00Z"} = Map.fetch!(state.barriers, key)
+    assert renewed > state.next_barrier_expiry
+
+    :sys.replace_state(s, &%{&1 | next_barrier_expiry: System.monotonic_time(:millisecond)})
+    Store.read(s)
+    assert :sys.get_state(s).next_barrier_expiry == renewed
+    assert {:error, :deleted} = Store.ingest(s, message(1, at: "2026-09-20T11:30:00Z"))
+  end
+
+  defp expire_barrier(s, key) do
+    :sys.replace_state(s, &put_barrier_deadline(&1, key, System.monotonic_time(:millisecond)))
+  end
+
+  defp put_barrier_deadline(state, key, expires) do
+    barriers = Map.update!(state.barriers, key, fn {_, at} -> {expires, at} end)
+    %{state | barriers: barriers, next_barrier_expiry: expires}
   end
 
   test "deletion barriers never move backwards and floods reset all sources within bounds", %{
@@ -165,7 +286,13 @@ defmodule ChatOverlay.StoreTest do
                })
              )
 
-    assert map_size(:sys.get_state(s).barriers) == 2
+    state = :sys.get_state(s)
+    assert map_size(state.barriers) == 2
+
+    assert Enum.all?(state.barriers, fn {{:channel, _}, {expires, _}} ->
+             expires == state.next_barrier_expiry
+           end)
+
     assert [%{"event" => "reset"}, _] = Store.read(s, cursor).events
     assert {:error, :deleted} = Store.ingest(s, message(5000))
   end

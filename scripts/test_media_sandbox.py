@@ -11,7 +11,7 @@ from unittest.mock import patch
 import wave
 import zlib
 
-from media_sandbox import normalize_isolated
+from media_sandbox import ARCHIVE_ID, _run_bounded, normalize_isolated
 from media_validator import validate_output
 
 
@@ -94,6 +94,18 @@ class SandboxTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize_isolated(png(), "image", "chat-overlay:media-validator")
 
+    def test_runtime_option_is_rejected_as_job_data(self):
+        # If parsed by the VM, -version would print a version and exit successfully.
+        result = subprocess.run(
+            ["docker", "run", "--rm", "--network", "none", "--read-only",
+             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+             "--pids-limit", "32", "--memory", "256m", "--memory-swap", "256m",
+             "--cpus", "1", self.image, "-version"],
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout), {"ok": False, "error": "invalid_job"})
+
     def test_actual_container_isolation_and_timeout_cleanup(self):
         original = subprocess.run
         inspected = []
@@ -103,11 +115,13 @@ class SandboxTests(unittest.TestCase):
             nonlocal name
             if command[:2] == ["docker", "run"]:
                 name = command[command.index("--name") + 1]
-                result = original(command, **kwargs)
+                result = _run_bounded(command, **kwargs)
                 state = json.loads(original(["docker", "inspect", name], capture_output=True, check=True).stdout)[0]
                 host = state["HostConfig"]
                 self.assertEqual(state["Image"], self.image)
-                self.assertEqual(state["Config"]["Entrypoint"], ["python3", "-I", "/validator.py"])
+                expected = (["python3", "-I", "/validator.py"] if self.image == ARCHIVE_ID else
+                            ["/app/bin/run-decoder"])
+                self.assertEqual(state["Config"]["Entrypoint"], expected)
                 self.assertEqual(state["Config"]["Cmd"], ["image", hashlib.sha256(png()).hexdigest(), "--hold"])
                 self.assertEqual(host["NetworkMode"], "none")
                 self.assertTrue(host["ReadonlyRootfs"])
@@ -134,9 +148,9 @@ class SandboxTests(unittest.TestCase):
                 return result
             if command[:2] == ["docker", "logs"]:
                 raise TimeoutError("injected_deadline")
-            return original(command, **kwargs)
+            return _run_bounded(command, **kwargs)
 
-        with patch("media_sandbox.subprocess.run", side_effect=observe):
+        with patch("media_sandbox._run_bounded", side_effect=observe):
             with self.assertRaisesRegex(TimeoutError, "injected_deadline"):
                 normalize_isolated(png(), "image", self.image)
         self.assertEqual(len(inspected), 1)
