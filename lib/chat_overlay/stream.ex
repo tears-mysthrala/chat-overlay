@@ -170,11 +170,12 @@ defmodule ChatOverlay.Stream do
 
       true ->
         now = System.monotonic_time(:millisecond)
-        current_platforms = platforms_for(handle, is_overlay)
 
         data =
           cond do
             result.events != [] ->
+              current_platforms = platforms_for(handle, is_overlay)
+
               [
                 "id: ",
                 result.cursor,

@@ -38,6 +38,7 @@ defmodule ChatOverlay.Store do
        seen: %{},
        seen_order: :queue.new(),
        barriers: %{},
+       next_barrier_expiry: nil,
        sources: MapSet.new(Enum.map(opts[:sources] || [], &{&1["platform"], &1["channel"]}))
      }}
   end
@@ -213,7 +214,7 @@ defmodule ChatOverlay.Store do
           nil -> at
         end
 
-      barrier = {now() + @history_ms, at}
+      expires = now() + @history_ms
 
       {:ok,
        %{
@@ -223,16 +224,21 @@ defmodule ChatOverlay.Store do
                reject.(m) and
                  (e["event"] == "delete_message" or older?(m.event["occurred_at"], at))
              end),
-           barriers: Map.put(s.barriers, key, barrier),
+           barriers: Map.put(s.barriers, key, {expires, at}),
+           # One monotonic TTL. Refreshing the oldest key can only make this
+           # deadline early, in which case the next sweep will correct it.
+           next_barrier_expiry: s.next_barrier_expiry || expires,
            ring: [],
            sequence: s.sequence + 1
        }}
     else
       # Fail closed under deletion floods: compact into one channel barrier,
       # clear that source and change epoch so every viewer receives the new state.
+      expires = now() + @history_ms
+
       barriers =
         Map.new(s.sources, fn src ->
-          {{:channel, src}, {now() + @history_ms, e["received_at"]}}
+          {{:channel, src}, {expires, e["received_at"]}}
         end)
 
       states =
@@ -245,6 +251,7 @@ defmodule ChatOverlay.Store do
          s
          | messages: [],
            barriers: barriers,
+           next_barrier_expiry: expires,
            epoch: Base.url_encode64(:crypto.strong_rand_bytes(18), padding: false),
            sequence: 0,
            ring: [],
@@ -300,17 +307,25 @@ defmodule ChatOverlay.Store do
     }
   end
 
+  defp expire_barriers(s, t) do
+    {barriers, deadline} =
+      Enum.reduce(s.barriers, {s.barriers, nil}, fn {key, {expires, _}}, {kept, earliest} ->
+        cond do
+          expires <= t -> {Map.delete(kept, key), earliest}
+          is_nil(earliest) or expires < earliest -> {kept, expires}
+          true -> {kept, earliest}
+        end
+      end)
+
+    %{s | barriers: barriers, next_barrier_expiry: deadline}
+  end
+
   defp expire(s) do
     t = now()
+    s = if s.next_barrier_expiry && s.next_barrier_expiry <= t, do: expire_barriers(s, t), else: s
+
     # Both lists append in monotonic time with one TTL. Replacements move to
     # the end, and deletions preserve order. Only a prefix can have expired.
-    s =
-      if map_size(s.barriers) == 0 do
-        s
-      else
-        %{s | barriers: Map.reject(s.barriers, fn {_, {expires, _}} -> expires <= t end)}
-      end
-
     if expired_head?(s.messages, t) or expired_head?(s.ring, t) do
       messages = Enum.drop_while(s.messages, &(&1.expires <= t))
       %{s | messages: messages, sequence: s.sequence + 1, ring: []}

@@ -191,6 +191,66 @@ defmodule ChatOverlay.StoreTest do
     assert [%{"payload" => %{"text" => "Edited"}}] = visible(s)
   end
 
+  test "a due sweep drops only expired barriers and schedules the next live one", %{store: s} do
+    for id <- ["1", "2"] do
+      deletion = Event.new("twitch", "one", "delete_message", "del-#{id}", %{"message_id" => id})
+      assert :ok = Store.ingest(s, deletion)
+    end
+
+    cursor = Store.read(s).cursor
+    state = :sys.get_state(s)
+    key1 = {:message, {{"twitch", "one"}, nil, "1"}}
+    key2 = {:message, {{"twitch", "one"}, nil, "2"}}
+    assert {first, _} = Map.fetch!(state.barriers, key1)
+    assert state.next_barrier_expiry == first
+    {second, _} = Map.fetch!(state.barriers, key2)
+
+    expire_barrier(s, key1)
+    assert Store.read(s, cursor).events == []
+    assert :sys.get_state(s).next_barrier_expiry == second
+    assert :ok = Store.ingest(s, message(1))
+    assert {:error, :deleted} = Store.ingest(s, message(2))
+
+    expire_barrier(s, key2)
+    send(s, :expire)
+    assert %{barriers: barriers, next_barrier_expiry: nil} = :sys.get_state(s)
+    assert barriers == %{}
+    assert :ok = Store.ingest(s, message(2))
+  end
+
+  test "an early sweep after refreshing a deletion keeps the new expiry and cutoff", %{store: s} do
+    delete = fn id, at ->
+      Event.new("twitch", "one", "delete_author", id, %{"author_id" => "author"}, occurred_at: at)
+    end
+
+    assert :ok = Store.ingest(s, delete.("new", "2026-09-20T12:00:00Z"))
+    key = {:author, {"twitch", "one"}, "author"}
+    # Model a refresh just before the old deadline, without racing the periodic timer.
+    :sys.replace_state(s, fn state ->
+      expires = System.monotonic_time(:millisecond) + 60_000
+      put_barrier_deadline(state, key, expires)
+    end)
+
+    assert :ok = Store.ingest(s, delete.("late", "2026-09-20T11:00:00Z"))
+    state = :sys.get_state(s)
+    {renewed, "2026-09-20T12:00:00Z"} = Map.fetch!(state.barriers, key)
+    assert renewed > state.next_barrier_expiry
+
+    :sys.replace_state(s, &%{&1 | next_barrier_expiry: System.monotonic_time(:millisecond)})
+    Store.read(s)
+    assert :sys.get_state(s).next_barrier_expiry == renewed
+    assert {:error, :deleted} = Store.ingest(s, message(1, at: "2026-09-20T11:30:00Z"))
+  end
+
+  defp expire_barrier(s, key) do
+    :sys.replace_state(s, &put_barrier_deadline(&1, key, System.monotonic_time(:millisecond)))
+  end
+
+  defp put_barrier_deadline(state, key, expires) do
+    barriers = Map.update!(state.barriers, key, fn {_, at} -> {expires, at} end)
+    %{state | barriers: barriers, next_barrier_expiry: expires}
+  end
+
   test "deletion barriers never move backwards and floods reset all sources within bounds", %{
     store: s
   } do
@@ -226,7 +286,13 @@ defmodule ChatOverlay.StoreTest do
                })
              )
 
-    assert map_size(:sys.get_state(s).barriers) == 2
+    state = :sys.get_state(s)
+    assert map_size(state.barriers) == 2
+
+    assert Enum.all?(state.barriers, fn {{:channel, _}, {expires, _}} ->
+             expires == state.next_barrier_expiry
+           end)
+
     assert [%{"event" => "reset"}, _] = Store.read(s, cursor).events
     assert {:error, :deleted} = Store.ingest(s, message(5000))
   end
