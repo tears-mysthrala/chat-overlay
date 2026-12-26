@@ -11,6 +11,9 @@ import uuid
 from media_validator import LIMITS, regular_bytes, validate_output
 
 
+ARCHIVE_ID = "sha256:89432cb33a13415bb42558259ccf1ea299118d0163547555f8644ae11b0f8bff"
+
+
 def normalize_isolated(data, category, image):
     if category not in LIMITS or not isinstance(data, bytes) or not 0 < len(data) <= LIMITS[category]:
         raise ValueError("invalid_input")
@@ -62,7 +65,10 @@ def normalize_isolated(data, category, image):
                         raise ValueError("decoder_rejected: " + str(report.get("error")))
                     break
                 time.sleep(0.05)
-            result = docker("exec", name, "python3", "-I", "/validator.py", "--read-output", category,
+            # Exercise the historical reader only for the exact regression fixture.
+            reader = (["python3", "-I", "/validator.py"] if image == ARCHIVE_ID else
+                      ["/app/bin/decoder", "eval", "MediaDecoder.main()"])
+            result = docker("exec", name, *reader, "--read-output", category,
                             maximum=LIMITS[category])
             metadata = validate_output(result, category)
             expected = {"input_sha256": input_hash, "output_sha256": hashlib.sha256(result).hexdigest(),

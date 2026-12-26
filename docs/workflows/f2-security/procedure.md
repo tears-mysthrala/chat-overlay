@@ -13,9 +13,9 @@
    Conservar límites pendientes; no convertir fixtures en acreditación de producción.
 7. No hacer merge, publicar ni desplegar sin la autorización correspondiente.
    Hallazgos sensibles siguen DEV-09, fuera del informe público.
-8. El VEX decoder aprobado solo se aplica tras verificar digest, arquitectura,
-   hashes de fuentes y archivos runtime, aprobación y caducidad. Conservar
-   `vulnerabilities.raw.json` junto al informe con disposiciones. Un rebuild con
-   digest distinto requiere nueva evidencia y aprobación; no copiar excepciones
-   por coincidencia de PURL. Ejecutar `scripts/test_decoder_vex.py` también con
-   `python -O`. No confundir un gate con VEX con ausencia de componentes vulnerables.
+8. Auditar el ID reconstruido con `scripts/audit_image.py ID --decoder` y el
+   archivo retirado exclusivamente con `--decoder-archive`. Verificar los dos
+   informes completos por separado. Ejecutar `scripts/test_decoder_vex.py`
+   con Python normal y con `-O`. No aplicar dispensas de octubre ni activar
+   una candidata por su resultado de CI. Comprobar la negativa de arranque
+   de ambos coordinadores con una imagen caducada o sin aprobar.

@@ -55,7 +55,9 @@ Coordinador: mismo endpoint y nombres de buckets distintos, credenciales privada
 `COORD_QUARANTINE_ACCESS_KEY`/`COORD_QUARANTINE_SECRET`, y públicas
 `COORD_PUBLIC_ACCESS_KEY`/`COORD_PUBLIC_SECRET`, limitadas a los buckets respectivos;
 `MEDIA_VALIDATOR_IMAGE=sha256:...`, `MEDIA_COORDINATOR_JOURNAL` privado y token.
-Ejecutar `python scripts/media_coordinator.py` en el host del launcher autorizado.
+Los dos puntos de entrada, local y R2, exigen un ID aprobado y vigente
+antes de servir. La imagen histórica caducó y el nuevo release no está
+autorizado para producción. La compactación sellada no ejecuta el decoder.
 El journal SQLite tiene hasta 128 jobs y cancelaciones; backlog HTTP ocho, un
 decoder simultáneo. Al llenarse rechaza nuevos jobs; no borra deuda automáticamente.
 Es un límite acumulado, no únicamente concurrente: tras 128 jobs históricos
@@ -94,8 +96,14 @@ ni liberar cuota al retirar el decoder. La conciliación de datos previos sigue 
 
 ## Dependencias y publicación
 
-Decoder fijado: Alpine 3.24.2 por digest, Python 3.14.8-r0 con cuatro parches
-oficiales fijados por SHA256, y FFmpeg upstream commit
+El 26-12-2026 Kalista autorizó cambiar el wrapper dentro de la imagen
+aislada a Elixir 1.20.5 / OTP 29.2.1, sobre Alpine 3.25.1 por digest.
+`scripts/decoder` se compila por separado. El contenedor sigue recibiendo un
+tipo cerrado, un SHA-256 y una entrada de solo lectura. Los puertos de OTP
+invocan FFprobe y FFmpeg con rutas y argumentos fijos. Se acota su salida
+a 64 KiB y se comparte el plazo entre ambos. La resolución de nombres solo
+consulta archivos locales. El coordinador Python conserva su propia
+validación de bytes y metadatos. Se mantiene el commit FFmpeg
 `e5a08f7c0e45e6d278a394ef19c97f0b8ad3ed45`, fuente verificada por checksum.
 La compilación mínima desactiva autodetección, red, hardware y codecs ajenos al
 contrato. Se conservan los formatos de entrada PNG/GIF/WebP y MP3/OGG/WAV/WebM.
@@ -105,25 +113,26 @@ completo, nunca se trunca a diez segundos para conseguir aceptación.
 
 La primera imagen con FFmpeg Alpine completo era GPL y tenía 210 matches. Se
 retiró ese paquete. La compilación mínima declara LGPL 2.1 o posterior y conserva
-su texto; Python conserva PSF y los parches/avisos. FFmpeg explica cómo su configuración puede activar GPL en su
+su texto. FFmpeg explica cómo su configuración puede activar GPL en su
 [documentación de licencia](https://ffmpeg.org/legal.html). Antes de distribuir
 binarios hay que preparar fuentes correspondientes, avisos/licencias y revisar
 las transitivas nativas del SBOM; no basta con atribuir LGPL a todo el conjunto.
 Este trabajo local no autoriza ni acredita distribución legal/publicación.
 
-Los parches CPython se aplican sin fuzz; siete regresiones upstream y una
-comprobación obligatoria equivalente de limpieza FD-relative pasan como UID65532.
-La prueba upstream `test_cleanup_safe` se salta en musl por metadata de tier; se
-ejecuta aquí su misma aserción sin ese filtro. El parche tempfile/shutil de la PR
-158430 todavía no está incluido en una release oficial; es un backport local.
-Procedencia y checksums: `vendor/media/python/SHA256SUMS`; inventario del binario
-FFmpeg y archivos Python en `/usr/share/media-components.json` y SBOM.
+El decoder construye la cabecera WAV canónica a partir de PCM16 completo.
+Valida de forma independiente dimensiones, orden, CRC y descompresión acotada
+del PNG o la estructura y longitud del WAV. Las ocho regresiones de CPython
+quedan en una etapa de herramientas que genera el inventario de FFmpeg. La
+imagen final solo recibe el JSON, los binarios, su licencia y el release OTP.
+Se preservan el manifiesto y los checksums históricos en el repositorio.
 
-El scanner sigue identificando Python por la versión APK original y Busybox por
-la imagen base. Se conservan esas coincidencias sin VEX de decoder aprobado;
-no se transfiere silenciosamente la excepción del runtime BEAM a esta imagen.
-Antes de publicar hay que revisar el backport local, la cobertura del commit
-FFmpeg sin versión release y la declaración de aplicabilidad del decoder.
+CI verifica por separado el tar de octubre y los ocho hashes del runtime
+histórico. Las copias de fuente en `docs/security/decoder-89432cb3/` se
+guardan como texto para reproducir los hashes originales. La revisión de
+octubre venció el 21-10-2026. El escaneo de la candidata no aplica VEX y
+rechaza cualquier coincidencia, incluidas las ignoradas. El componente FFmpeg
+se identifica por commit y hashes. No se presume cobertura completa de CVE
+para una revisión git. Véase el [registro](workflows/f2-security/runs/2026-12-26-ci.md).
 
 CI prepara pruebas reales del decoder/coordinador y SBOM CycloneDX 1.7 validado
 con gate de vulnerabilidades de todas las severidades sobre la imagen exacta.

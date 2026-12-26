@@ -11,6 +11,6 @@ component = {"type": "application", "name": "ffmpeg", "version": version + "+" +
              "bom-ref": ref, "purl": ref,
              "externalReferences": [{"type": "vcs", "url": "https://github.com/FFmpeg/FFmpeg/commit/" + revision}],
              "hashes": [{"alg": "SHA-256", "content": hashlib.sha256(Path("/usr/local/bin/ffmpeg").read_bytes()).hexdigest()}]}
-files = {name: hashlib.sha256(Path("/usr/lib/python3.14", name + ".py").read_bytes()).hexdigest()
-         for name in ("poplib", "tarfile", "tempfile", "shutil")}
-Path("/usr/share/media-components.json").write_text(json.dumps({"components": [component], "python_patched_files": files}))
+files = {name: hashlib.sha256(Path("/usr/local/bin", name).read_bytes()).hexdigest()
+         for name in ("ffmpeg", "ffprobe")}
+Path("/tmp/media-components.json").write_text(json.dumps({"components": [component], "binaries": files}))

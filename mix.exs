@@ -9,10 +9,10 @@ defmodule ChatOverlay.MixProject do
       test_ignore_filters: [&String.starts_with?(&1, "test/support/")],
       start_permanent: Mix.env() == :prod,
       deps: [
-        {:bandit, "1.12.5"},
-        {:mint, "1.11.0"},
+        {:bandit, "1.16.0"},
+        {:mint, "1.12.1"},
         {:mint_web_socket, "1.0.6"},
-        {:postgrex, "0.22.4"}
+        {:postgrex, "0.23.1"}
       ],
       aliases: [
         check: [

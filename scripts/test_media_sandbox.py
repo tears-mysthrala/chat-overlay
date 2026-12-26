@@ -11,7 +11,7 @@ from unittest.mock import patch
 import wave
 import zlib
 
-from media_sandbox import normalize_isolated
+from media_sandbox import ARCHIVE_ID, normalize_isolated
 from media_validator import validate_output
 
 
@@ -107,7 +107,9 @@ class SandboxTests(unittest.TestCase):
                 state = json.loads(original(["docker", "inspect", name], capture_output=True, check=True).stdout)[0]
                 host = state["HostConfig"]
                 self.assertEqual(state["Image"], self.image)
-                self.assertEqual(state["Config"]["Entrypoint"], ["python3", "-I", "/validator.py"])
+                expected = (["python3", "-I", "/validator.py"] if self.image == ARCHIVE_ID else
+                            ["/app/bin/decoder", "eval", "MediaDecoder.main()"])
+                self.assertEqual(state["Config"]["Entrypoint"], expected)
                 self.assertEqual(state["Config"]["Cmd"], ["image", hashlib.sha256(png()).hexdigest(), "--hold"])
                 self.assertEqual(host["NetworkMode"], "none")
                 self.assertTrue(host["ReadonlyRootfs"])

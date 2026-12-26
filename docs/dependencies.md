@@ -1,11 +1,18 @@
 # Dependencias y cadena de suministro — issue #3
 
-La unidad B ADR0005 añade un decoder separado, aprobado el 05-10-2026: FFmpeg
-upstream mínimo fijado a `e5a08f7c0e45e6d278a394ef19c97f0b8ad3ed45`
-(versión `8.0.git`)/Python 3.14.8-r0 con backports sobre Alpine 3.24.2 por digest.
-La imagen inicial FFmpeg 8.1.2-r0 se sustituyó; no entra en la imagen
-HTTP. Ver [cuarentena](media-quarantine.md) para aislamiento, licencias y
-gates de distribución. SBOM/escaneo propio: `audit_image.py IMAGE --decoder`.
+## Revisión del 26-12-2026 · Refs #34, #49, #50 y #70
+
+Kalista autorizó retirar las excepciones vencidas, sustituir el envoltorio
+Python del decoder por Elixir/OTP y añadir la biblioteca nativa `liblksctp`
+a las dos imágenes. La autorización cubre implementación y verificación.
+La activación del decoder necesita su propia aprobación. Se conservan las
+[pruebas y los límites](workflows/f2-security/runs/2026-12-26-ci.md).
+
+El decoder sigue separado del servidor. Usa FFmpeg mínimo de
+`e5a08f7c0e45e6d278a394ef19c97f0b8ad3ed45` (8.0.git) y un release
+Elixir/OTP sin dependencias Hex. CPython y SQLite quedan fuera de esa
+imagen final. El coordinador sigue usando Python y su propio journal.
+Ver [cuarentena](media-quarantine.md) y ADR 0005.
 
 La sustitución por Bandit/Mint fue aprobada expresamente por Kalista el 20-09-2026. [ADR 0001](adr/0001-transporte-f1.md) recoge alternativas y motivo. No se reutilizó código de los forks Chatterino: sus implementaciones no forman parte del artefacto nuevo.
 
@@ -13,19 +20,33 @@ La sustitución por Bandit/Mint fue aprobada expresamente por Kalista el 20-09-2
 
 | Componente fijado | Papel | Licencia de paquete |
 | --- | --- | --- |
-| Elixir 1.20.4 / OTP 29.1.1 | Runtime, JSON, OTP, TLS y criptografía | Apache-2.0; conservar avisos de runtime |
-| Bandit 1.12.5 | Servidor HTTP | MIT |
-| Mint 1.11.0 | HTTP/TLS saliente | Apache-2.0 |
+| Elixir 1.20.5 / OTP 29.2.1 | Runtime, JSON, OTP, TLS y criptografía | Apache-2.0; conservar avisos de runtime |
+| Bandit 1.16.0 | Servidor HTTP | MIT |
+| Mint 1.12.1 | HTTP/TLS saliente | Apache-2.0 |
 | Mint.WebSocket 1.0.6 | Protocolo WebSocket | Apache-2.0 |
-| hpax 1.1.0 | Dependencia de transporte | Apache-2.0 |
+| hpax 1.1.1 | Dependencia de transporte | Apache-2.0 |
 | mime 2.0.7 | Tipos MIME de Plug | Apache-2.0 |
-| Plug 1.20.3 / plug_crypto 2.2.0 | Contrato web / primitivas de Plug | Apache-2.0 |
+| Plug 1.21.0 / plug_crypto 2.2.1 | Contrato web / primitivas de Plug | Apache-2.0 |
 | telemetry 1.4.2 | Instrumentación interna de dependencias | Apache-2.0 |
-| Thousand Island 1.5.0 / websock 0.5.3 | Conexiones / contrato WebSocket de Bandit | MIT |
+| Thousand Island 1.6.0 / websock 0.5.3 | Conexiones / contrato WebSocket de Bandit | MIT |
 
-Son diez paquetes Hex directos/transitivos, todos fijados con hashes en mix.lock. El script de inventario valida metadatos/licencias y copia sus textos a `/app/share/licenses`. Mint.WebSocket omite LICENSE en su paquete Hex; se incorpora sin cambios desde el commit de su tag v1.0.6 `302eb21d6ecf2a21c85ae4392f922ae5f6cb8fc2`, en `vendor/licenses/`. No hay NIF añadida por estos paquetes. OTP incluye código nativo y enlaza bibliotecas de la imagen (musl, OpenSSL, zlib, libstdc++, ncurses), inventariadas por Syft.
+Son diez paquetes de transporte y tres de persistencia (ver Postgrex), directos y transitivos, todos fijados con hashes en mix.lock. El script de inventario valida metadatos/licencias y copia sus textos a `/app/share/licenses`. Mint.WebSocket omite LICENSE en su paquete Hex; se incorpora sin cambios desde el commit de su tag v1.0.6 `302eb21d6ecf2a21c85ae4392f922ae5f6cb8fc2`, en `vendor/licenses/`. No hay NIF añadida por estos paquetes. OTP incluye código nativo y enlaza bibliotecas de la imagen (musl, OpenSSL, zlib, libstdc++, ncurses), inventariadas por Syft.
 
-La imagen y builder Alpine 3.24.2 están fijados por digest en Dockerfile. Los repositorios APK firman paquetes, pero sus revisiones pueden actualizarse al reconstruir: **no se afirma reproducibilidad bit a bit**. Los paquetes directos del runtime van además pineados exactos (`ca-certificates=20260909-r0`, `libstdc++=15.2.0-r5`, `ncurses-libs=6.6_p20260516-r0`, `libcrypto3=3.5.9-r0`, `libssl3=3.5.9-r0`; verificados el 2026-09-21): si Alpine retira una revisión y el build falla, se actualiza el pin en PR con justificación, rebuild y re-escaneo, nunca se elimina el pin para "hacer que compile". El inventario y el escaneo se ligan al digest construido. El runtime no instala paquetes, descarga código ni compila al arrancar. La imagen no incluye herramientas de build o scanners.
+Las dos imágenes y sus builders se fijan por digest para Alpine 3.25.1.
+Se verificaron los pines en [Alpine v3.25/main](https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/)
+el 26-12-2026. Los Dockerfiles fijan las revisiones de ca-certificates,
+libstdc++, ncurses, BusyBox, apk-tools, zlib 1.4 y OpenSSL 3.5.10. Las
+transitivas pueden variar. Si un pin desaparece, actualizar por PR y repetir
+build, inventario, smoke y escaneo. No se afirma reproducibilidad bit a bit.
+
+[liblksctp](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/liblksctp)
+1.0.19-r5 aporta `libsctp.so.1`, cargada por OTP 29.2.1. Sin ella la VM
+escribía un aviso en stdout antes del informe JSON. Evitamos filtrar mensajes
+de la VM. El paquete depende de musl y declara `GPL-2.0-or-later AND
+LGPL-2.1-or-later` en Alpine. Syft lo detectó en ambas imágenes. No se
+habilitan red, privilegios ni dispositivos adicionales. Se puede retirar si
+se sustituye la compilación de OTP y se repiten las pruebas de salida y carga.
+Revisar las obligaciones de redistribución junto con las de OTP y FFmpeg.
 
 Los paquetes pueden ejecutar sus tareas de compilación durante el build, en un entorno sin secretos de producción. En ejecución, los permisos son los del UID 65532; ninguna dependencia obtiene privilegios extra. No hay exportador de telemetría configurado. Retirada: transporte detrás de Net/Socket/Web/Stream; cambiar componentes exige ADR, pruebas de protocolo y nueva aprobación cuando corresponda.
 
@@ -37,7 +58,14 @@ Syft 1.52.0 genera CycloneDX 1.7 de la imagen; su catálogo no detectó paquetes
 
 Gitleaks 8.30.1 escanea la instantánea de fuente que Git considera versionada/versionable, con redacción; no examina secretos locales ignorados ni pretende certificar todo el historial Git. `security_static.py` detecta algunas construcciones prohibidas, no sustituye una revisión completa. jsonschema 4.26.0/referencing 0.37.0 son herramientas de validación, no dependencias del servicio.
 
-## Hallazgos abiertos: 4 coincidencias, 2 CVE
+## Historial de septiembre y octubre de 2026 · excepciones retiradas
+
+Las secciones siguientes documentan el estado anterior. Desde el 26-12-2026
+el análisis de ambas candidatas exige cero coincidencias sin VEX. El VEX de
+BEAM se conserva en `docs/security/vex-beam-20261021.expired.json`. El decoder
+histórico se inspecciona aparte y está retirado.
+
+### Hallazgos de la imagen de septiembre
 
 | Paquete | Aviso | Severidad de Grype | Estado |
 | --- | --- | --- | --- |
@@ -50,11 +78,11 @@ La primera afecta a operaciones gzwrite/gzprintf de zlib; la segunda a wget de B
 
 Fuentes primarias: [NVD BusyBox](https://nvd.nist.gov/vuln/detail/CVE-2025-60876), [registro CNA de zlib](https://www.vulncheck.com/advisories/zlib-1.3.1.2-through-1.3.2-heap-buffer-overflow-via-gz-vacate), [Alpine seguimiento](https://github.com/alpinelinux/docker-alpine/issues/480). Revisar nuevas revisiones de proveedor y repetir el escaneo antes de cerrar estos bloqueos. No se mantiene un fork de la distribución ni se atribuye explotabilidad concreta al overlay sin evidencia.
 
-## Revisión de proveedor 2026-09-21: sin ruta de actualización unilateral
+### Revisión de proveedor 2026-09-21: sin ruta de actualización unilateral
 
 Verificado hoy contra registros oficiales: `alpine:3.24` actual sigue en 3.24.2 con busybox 1.37.0-r31 y zlib 1.3.2-r0 (idénticos a nuestro pin). `alpine:edge` (3.25 alpha) trae busybox 1.38.0 (corrige CVE-2025-60876 en origen) pero mantiene zlib 1.3.2-r0. Upstream zlib no ha publicado tag 1.3.3 (último: v1.3.2; solo existe un commit de corrección sin release) y Debian lo marca sin corregir. No existe rama estable 3.25. Conclusión: hoy no hay base Alpine estable con ambos componentes corregidos; compilar zlib desde un commit sin release o fijar edge introduciría una decisión de cadena de suministro que requiere aprobación (SUP-02) y no se adopta por iniciativa propia.
 
-## Comparativa de distribuciones 2026-09-21 (ADR 0002, mismo escáner pineado)
+### Comparativa de distribuciones 2026-09-21 (ADR 0002, mismo escáner pineado)
 
 A petición de Kalista se midieron alternativas en lugar de asumir Alpine vulnerable:
 
@@ -67,14 +95,14 @@ A petición de Kalista se midieron alternativas en lugar de asumir Alpine vulner
 
 Decisión (ADR 0002): mantener Alpine 3.24.2. Ninguna alternativa da un gate verde honesto.
 
-## Análisis de aplicabilidad (SUP-06, con evidencia, no es corrección)
+### Análisis de aplicabilidad (SUP-06, con evidencia, no es corrección)
 
 - **CVE-2025-60876 (busybox wget, inyección de cabeceras):** el desencadenante exige ejecutar el applet `wget` de BusyBox con un request-target controlado por el atacante. Evidencia de no alcanzabilidad en este servicio: `lib/` no contiene ninguna primitiva de shell (`System.cmd`, `:os.cmd`, `Port.open`, `open_port` — búsqueda vacía); la salida HTTP usa exclusivamente Mint contra destinos de `Net.open` (allowlist + IP pública pineada + `verify_peer`); los applets `wget`/`ssl_client` no se invocan en ninguna ruta (solo `/bin/sh` ejecuta el script de arranque del release). Presencia confirmada, ruta de explotación no encontrada con la evidencia disponible.
 - **CVE-2026-85091 (zlib `gz_vacate`, vía `gzprintf` tras stall):** el desencadenante exige la API de ficheros `gz*` de zlib. Evidencia: árbol de dependencias 100 % Elixir puro (bandit, hpax, mime, mint, mint_web_socket, plug, plug_crypto, telemetry, thousand_island, websock; sin ficheros `.c`/`.so` en `deps/`); sin uso de `:zlib`/gzip/deflate en `lib/` ni en el frontend; el módulo `:zlib` de BEAM no expone las funciones de fichero `gz*`. Presencia confirmada, ruta de explotación no encontrada con la evidencia disponible.
 
 Esto **no corrige los componentes**: el gate pasa solo mediante la excepción SUP-07 fechada (sección siguiente) y el merge a `main` sigue requiriendo revisión humana.
 
-## Excepción aprobada por Kalista (SUP-07, 2026-09-21, issue #4)
+### Excepción aprobada por Kalista (SUP-07, 2026-09-21, issue #4)
 
 Mecanismo: `vex.openvex.json` (OpenVEX, versionado en el repo), consumido por
 `scripts/audit_image.py` vía `grype --vex`. Dos declaraciones `not_affected`
@@ -114,23 +142,19 @@ los checks compartidos/T3 y el runtime permanecen independientes. Fuentes oficia
 
 El usuario aprobó expresamente Postgrex con ADR0005 para implementación/pruebas
 locales. El árbol actualizado contiene **13** paquetes Hex: los diez anteriores,
-Postgrex 0.22.4 y sus dependencias DBConnection 2.10.2 y Decimal 3.1.1. Fijados con
+Postgrex 0.23.1 y sus dependencias DBConnection 2.10.3 y Decimal 3.2.1. Fijados con
 checksums en mix.lock; no Ecto, Jason ni otra dependencia directa de producción.
-Apache-2.0 en los tres, verificado en [Postgrex versionado](https://raw.githubusercontent.com/elixir-ecto/postgrex/v0.22.4/mix.exs),
-[DBConnection](https://raw.githubusercontent.com/elixir-ecto/db_connection/v2.10.2/mix.exs)
-y [Decimal](https://raw.githubusercontent.com/ericmj/decimal/v3.1.1/mix.exs).
-Requisitos Elixir respectivos ~>1.15/~>1.11/~>1.12, compatibles con el 1.20.4
-probado. Postgrex 0.22.4 publicado en [Hex](https://hex.pm/packages/postgrex);
+Apache-2.0 en los tres, verificado en [Postgrex versionado](https://raw.githubusercontent.com/elixir-ecto/postgrex/v0.23.1/mix.exs),
+[DBConnection](https://raw.githubusercontent.com/elixir-ecto/db_connection/v2.10.3/mix.exs)
+y [Decimal](https://raw.githubusercontent.com/ericmj/decimal/v3.2.1/mix.exs).
+Requisitos Elixir respectivos ~>1.15/~>1.12/~>1.12, compatibles con el 1.20.5
+probado. Postgrex 0.23.1 publicado en [Hex](https://hex.pm/packages/postgrex);
 no se presume una política LTS de Postgrex que el proveedor no publica.
 
 Postgrex/DBConnection omiten LICENSE en el paquete: avisos sin cambios desde README
 de commits `7a12d0b555e9441d3dfcb8f3d55fb5916e90db2d` y
 `e5d6969651d08ee5440fba23302658bfe33b83b9`, más Apache-2.0 completo del paquete
 Decimal en vendor/licenses. inventory.exs los incorpora sin relajar su gate.
-Postgrex emite deprecación upstream `xref: [exclude: ...]` al compilar con Mix
-1.20.4; se conserva como limitación de compatibilidad, sin ocultarla ni parchear
-la dependencia unilateralmente. Compilación del producto warnings-as-errors PASS.
-
 PostgreSQL **18.6** está soportado según la [política oficial](https://www.postgresql.org/support/versioning/)
 consultada el 05-10-2026; fin de soporte major 18: 14-11-2030. Licencia
 [PostgreSQL](https://www.postgresql.org/about/licence/). Imagen oficial local
@@ -149,12 +173,16 @@ Actualización del 2026-10-07, Refs #55: runtime OpenSSL 3.5.9-r0 confirmado en 
 
 ## Compatibilidad Postgrex con Elixir 1.20 — #70
 
-Se conserva Postgrex 0.22.4 fijado. El build aplica una sustitución acotada de metadata obsoleta tras verificar el SHA256 original; el inventario incluye el hash efectivo. Fuente, límites y validación en [registro de compatibilidad](workflows/deployment/runs/2026-10-09-postgrex-build.md). No se modifica código runtime ni se silencian avisos globales.
+Postgrex 0.23.1 incorpora en origen la configuración de compilación para
+Jason opcional. Se retiraron el parche de `mix.exs`, el test exclusivo del
+parche y sus metadatos. Se usa el paquete publicado con su checksum original.
+El [registro del parche](workflows/deployment/runs/2026-10-09-postgrex-build.md)
+se conserva como antecedente. Sin supresión global de avisos.
 
 ## Toolchain del harness de recuperación — #40
 
-Solo Dockerfile.recovery-faults (desarrollo/CI): gcc15.2.0-r5 y
-musl-dev1.2.6-r2 fijados por revisión APK. Versiones verificadas en la base
+Solo Dockerfile.recovery-faults (desarrollo/CI): gcc15.2.0-r9 y
+musl-dev1.2.6-r7 fijados por revisión APK. Versiones verificadas en la base
 local /lib/apk/db/installed. Metadatos de licencia de esos paquetes:
 GPL-2.0-or-later AND LGPL-2.1-or-later para gcc y MIT para musl-dev;
 son metadata de Alpine, no dictamen de distribución. No se incorporan a

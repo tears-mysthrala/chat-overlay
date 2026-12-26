@@ -1,4 +1,4 @@
-"""Run every upstream regression added by our fixed CPython patches, without skips."""
+"""Exercise upstream CPython fixes and the remaining poplib backport, without skips."""
 import sys
 import tempfile
 import unittest

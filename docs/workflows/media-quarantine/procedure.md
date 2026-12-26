@@ -4,12 +4,12 @@ Solo entorno sintético; no cuentas, publicación, merge ni despliegue.
 Comprobar contrato/ADR0005, rama/worktree y cambios antes de continuar.
 
 1. `docker build -f Dockerfile.media-validator -t chat-overlay:media-validator .`.
-   Verifica fuente/parches y ejecuta ocho regresiones CPython sin privilegios.
+   Verificar el release OTP, sus pruebas, FFmpeg y las ocho regresiones CPython de la etapa de herramientas.
 2. Fijar `MEDIA_VALIDATOR_IMAGE=sha256:<ID>`; ejecutar
    `python scripts/test_media_sandbox.py -q` y
-   `python scripts/test_media_coordinator.py -q`. Storage sintético; decoder real.
+   `python scripts/test_media_coordinator.py -q`. Repetir con el tar retirado tras validar checksum e ID. Usar almacenamiento sintético y decoder real.
 3. `python scripts/audit_image.py sha256:<ID> --decoder`: SBOM con FFmpeg propio
-   y archivos Python. No usar el VEX de BEAM para decoder ni inferir cobertura
+   y OTP. Exigir cero coincidencias sin VEX. No inferir cobertura
    CVE de release para un commit git.
 4. Imagen BEAM validation, `scripts/ci_tests.sh` sin red y ambos reportes mediante
    `scripts/check_test_report.py`. Static checks, JS y Gitleaks local.

@@ -1,5 +1,9 @@
 # Seguridad F2
 
+- [Reparación de CI del 26-12-2026](runs/2026-12-26-ci.md). Las dos imágenes
+  candidatas pasan el escaneo local sin excepciones. El archivo de octubre
+  se conserva como evidencia y la activación del decoder sigue bloqueada.
+
 - [VEX aprobado 2026-10-07](runs/2026-10-07-vex-approved.md): autorización
   humana y aplicación vinculada a digest/hashes/caducidad, con informe bruto.
 

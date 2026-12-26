@@ -1,15 +1,14 @@
-"""Local backend launcher around the unchanged, approved normalization boundary."""
+"""Start the local backend only with a currently approved normalization image."""
 import hmac
 import json
 import os
-import re
 import sqlite3
-import subprocess
 from pathlib import Path
 from http.server import HTTPServer
 
 from local_media_store import Disk, LocalObjects, MAXIMUM
 from media_coordinator import Coordinator, serve
+from decoder_vex import verify_release
 
 
 class LocalCoordinator(Coordinator):
@@ -115,15 +114,12 @@ if __name__ == "__main__":
     root = os.environ["MEDIA_LOCAL_ROOT"]
     if not os.path.isabs(root):
         raise ValueError("absolute_storage_root_required")
+    image = os.environ["MEDIA_VALIDATOR_IMAGE"]
+    verify_release(Path(__file__).resolve().parent.parent, image)
     disk = Disk(root, int(os.environ.get("MEDIA_LOCAL_MAX_BYTES", "268435456")))
     coordinator = LocalCoordinator(LocalObjects(disk, "quarantine"), LocalObjects(disk, "public"),
-                                   os.environ["MEDIA_VALIDATOR_IMAGE"], os.path.join(root, "jobs.sqlite"),
+                                   image, os.path.join(root, "jobs.sqlite"),
                                    sealed=os.environ.get("MEDIA_UPLOADS_SEALED") == "1")
-    if not re.fullmatch(r"sha256:[a-f0-9]{64}", coordinator.image):
-        raise ValueError("immutable_decoder_required")
-    from decoder_vex import verified_document
-    identity = json.loads(subprocess.check_output(["docker", "image", "inspect", coordinator.image], timeout=10))[0]
-    verified_document(Path(__file__).resolve().parent.parent, identity)
     port = int(os.environ.get("MEDIA_COORDINATOR_PORT", "4199"))
     if not 1024 <= port <= 65535:
         raise ValueError("invalid_private_port")
