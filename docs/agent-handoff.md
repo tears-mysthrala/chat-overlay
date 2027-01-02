@@ -1,14 +1,20 @@
-# Handoff F2 — issue #17 (Panel de Creador, Capability Tokens, Módulo Multimedia R2 y URLs Externas)
+# Handoff F2 — revisión documental del 02-01-2027
+
+[#41](https://github.com/tears-mysthrala/chat-overlay/issues/41) · Rama `docs/reconcile-41-20270102` en el worktree independiente de T3, base `2f26827`. Sin PR por instrucción del operador. Consultar [verificación](verification.md) y [backlog](backlog.md) para el estado actualizado. La PR #80 completó los ensayos de #40 y la PR #74 resolvió #70. La carga de 4 h se aceptó el 09-10-2026. Falta acreditar 24 h.
+
+Revisar con Kalista las decisiones de contrato de la sección 9 antes de aceptar #41. Los registros siguientes conservan el estado de cada entrega. Las descripciones iniciales de cuota, liberación inmediata, lectores estáticos y revocación se sustituyeron por el [inventario](media-storage.md) y la [arquitectura F2](architecture.md).
+
+## Historial desde #17 · Panel de creador, enlaces OBS y multimedia
 
 > #51: aceptación conciliada en [persistencia](workflows/deployment/runs/2026-10-09-persistence-acceptance.md); cerrado por PR #78 (main65a22e5), sin nuevo despliegue.
-> #40: EIO/SIGKILL durante staging PASS en [ensayo](workflows/deployment/runs/2026-10-09-recovery-faults.md), cierre pendiente de integración. Herramientas/ensayo/procedimiento conciliados en [recuperación](workflows/deployment/runs/2026-10-09-recovery-acceptance.md); operación continua #38 sigue pendiente.
+> #40: EIO/SIGKILL durante staging PASS en [ensayo](workflows/deployment/runs/2026-10-09-recovery-faults.md), integrado en PR #80. Herramientas/ensayo/procedimiento conciliados en [recuperación](workflows/deployment/runs/2026-10-09-recovery-acceptance.md); operación continua #38 sigue pendiente.
 > Actualización 09-10-2026: #64 cerrado por PR #76 (main54671c1), sin nuevo despliegue.
 > #62 cerrado por PR #77, main32e18b2; sin nuevo despliegue.
 > Disco/coordinador Linux real12 PASS; aplicación24 PASS y referencias operativas
 > en [aceptación local](workflows/deployment/runs/2026-10-09-local-media-acceptance.md).
 > Esto acredita el backend local, no toda SEC-17: #49 y el escalado #63 siguen abiertos.
 > Los estados fechados anteriores se conservan como historial; no invalidan esta actualización.
-> Estado vigente 08-10-2026: PR #68 integrada en main640ef84 y desplegada.
+> Estado al 08-10-2026: PR #68 integrada en main640ef84 y desplegada.
 > OAuth Twitch, mensaje real en OBS, alerta visual/audio y revocación probados.
 > Callback nuevo Google/YouTube posterior al corte pendiente; CSP del borde #69.
 > Backlog reconciliado en [docs/backlog.md](backlog.md) y #55. Carga4/24 h #34
@@ -49,9 +55,9 @@
      - Imágenes/emojis: `.webp`, `.png`, `.gif` (límite: 512 KB por archivo).
      - **Prohibición estricta de `.svg`** (`:svg_prohibited_for_security`) para evitar inyecciones XSS en el motor Chromium CEF de OBS Studio (SEC-05).
    - Generación de **Presigned PUT URLs** compatibles con AWS SigV4 y Cloudflare R2 implementada 100% con primitivas nativas de Erlang/OTP (`:crypto.mac(:hmac, :sha256, ...)`), sin dependencias externas pesadas de SDKs.
-   - Cero custodia y cero transferencia en el servidor (*Zero Server Footprint / Zero Egress Fees*): el navegador del creador sube el archivo directamente a Cloudflare R2 sin que los bytes transiten por el nodo Elixir.
+   - El PUT original de aquella candidata iba del navegador a R2. No se midieron costes ni tráfico total.
    - Validación y desinfección de URLs externas con comprobación de esquema HTTPS, extensiones permitidas y resolución DNS de IP pública contra SSRF (`ChatOverlay.Net.public_ip?/1`).
-   - Control y cumplimiento de cuota de almacenamiento por creador (por defecto 10 MB).
+   - La cifra inicial de 10 MB no acreditaba una cuota acumulada. Véase la evolución de #32 más abajo.
    - 9/9 pruebas unitarias en `test/media_test.exs`.
 
 3. **Ciclo de Vida de Perfiles y Persistencia (`ChatOverlay.Profiles`, `ChatOverlay.Config`)**:
