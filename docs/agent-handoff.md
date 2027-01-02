@@ -4,6 +4,16 @@
 
 Revisar con Kalista las decisiones de contrato de la sección 9 antes de aceptar #41. Los registros siguientes conservan el estado de cada entrega. Las descripciones iniciales de cuota, liberación inmediata, lectores estáticos y revocación se sustituyeron por el [inventario](media-storage.md) y la [arquitectura F2](architecture.md).
 
+### Comprobaciones de #41
+
+En Windows, con Mix 1.20.5, OTP 29 y `ERL_FLAGS=+S 2:2`, se comparó `f5b0859` con una extracción aislada de `2f26827`. Solo cambió Markdown. Para reproducir la comparación, usar un árbol limpio por revisión, OpenSSL en el PATH y `MIX_ENV=test`. Preparar una vez las dependencias con `mix.bat deps.get --only test` y `elixir.bat scripts/prepare_postgrex.exs`.
+
+- `mix.bat format --check-formatted` y `mix.bat compile --warnings-as-errors` pasaron. `mix.bat check` falló en ExUnit.
+- `mix.bat test --warnings-as-errors --seed 0 --max-cases 1` y `mix.bat test --warnings-as-errors --seed 424242 --max-cases 16` dieron 319 aprobadas de 329, 10 fallidas, 0 omitidas y 0 excluidas por ejecución en ambas revisiones. Coinciden los diez nombres. Dos casos requieren crear symlinks, dos esperan permisos 0600 y seis rechazan el archivo de clave por sus permisos. El validador de informes rechazó el resultado.
+- `py -3 -B -m unittest discover -s scripts/tests` con Git Bash en PATH dio 12 aprobadas, 2 fallidas y 2 errores en ambas revisiones. Las cuatro incidencias pertenecen a la prueba Linux de limpieza del backup. `py -3 -B scripts/test_decoder_vex.py` pasó una prueba, también con `-O`.
+- `py -3 -B scripts/security_static.py` dio cero hallazgos con reglas limitadas. `py -3 -B scripts/check_traceability.py` rechazó el nombre solicitado porque exige el número justo después de la barra. `py -3 -B scripts/scan_secrets.py` no pudo iniciar Docker. Sin push ni cambios de controles.
+- La revisión de enlaces comprobó destinos locales, referencias GitHub del proyecto y rutas ASVS fijadas. No se repitieron CI, PostgreSQL, navegador, OBS, plataformas reales, R2, carga ni despliegue. Antes de entregar, resolver la discrepancia de nombre y repetir los controles en Linux con Docker. Para deshacer esta revisión basta revertir sus commits documentales.
+
 ## Historial desde #17 · Panel de creador, enlaces OBS y multimedia
 
 > #51: aceptación conciliada en [persistencia](workflows/deployment/runs/2026-10-09-persistence-acceptance.md); cerrado por PR #78 (main65a22e5), sin nuevo despliegue.
