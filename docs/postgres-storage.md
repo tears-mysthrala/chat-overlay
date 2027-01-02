@@ -9,7 +9,7 @@ validación local; esta unidad implementa A. Sin cuentas reales ni despliegue.
 dos pools, valida roles/esquema/grants y carga perfiles/cuentas/inventario antes de
 iniciar Stores, Sources y HTTP. No importa JSON ni crea esquema al arrancar. Una
 configuración inválida, DB no disponible o privilegios incorrectos impiden arrancar.
-La release exige seleccionar `CHAT_STORAGE`; el ejemplo Compose declara
+La release con almacenamiento exige seleccionar `CHAT_STORAGE`; el ejemplo Compose declara
 `json_demo`. JSON sigue disponible para demo y recuperación offline y no equivale
 a RLS. Nunca se elige tras un error PostgreSQL.
 
@@ -49,7 +49,7 @@ coordinador de producto activo está soportado: varias instancias con cachés
 independientes necesitan coordinación global adicional para límites y frescura.
 No publicar hasta resolver esas fronteras y los restantes gates F2.
 
-## Configuración preparada, sin despliegue
+## Configuración de la unidad local
 
 La release usa `CHAT_STORAGE=postgres`, `CHAT_DB_HOST`, `CHAT_DB_PORT` (5432),
 `CHAT_DB_NAME`, `CHAT_DB_RUNTIME_PASSWORD` y `CHAT_DB_BOOTSTRAP_PASSWORD`.
@@ -100,5 +100,4 @@ Store real, mutación durable y reinicio desde PostgreSQL. Comprobar ambos repor
 con `scripts/check_test_report.py`; no sustituirlo por un conteo de declaraciones.
 Los resultados concretos están en [registro local](workflows/postgres-rls/runs/2026-10-05.md).
 
-No se han probado DB/TLS/restore de producción, pérdida de alimentación, plataformas
-ni R2 reales, OBS, publicación o aislamiento ARCH-06. Issue #51 permanece abierta.
+El ensayo local del 05-10-2026 dejó #51 abierto y no cubrió producción, pérdida de alimentación, plataformas, R2, OBS ni ARCH-06. Posteriormente se documentaron el [corte del custodio](workflows/deployment/runs/2026-10-08-custodian-cutover-ui.md) y la [aceptación de persistencia](workflows/deployment/runs/2026-10-09-persistence-acceptance.md). La PR #78 cerró #51.

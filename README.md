@@ -1,13 +1,8 @@
 # Chat Overlay
 
-Almacenamiento F2: [PostgreSQL y RLS](docs/postgres-storage.md), unidad A ADR0005
-aprobada para implementación/pruebas locales (#51). La release exige
-`CHAT_STORAGE=postgres` o `CHAT_STORAGE=json_demo`; Compose selecciona demo
-explícitamente. JSON demo no acredita RLS. Sin despliegue ni cierre de ARCH-06.
+Overlay de lectura para Twitch y YouTube con panel de creador, vista OBS y alertas manuales. Usa Elixir/OTP, Bandit, Mint y frontend estático. Kick sigue diferido. F3 y F4 requieren autorización específica.
 
-Overlay unificado para Twitch y YouTube (Kick formalmente diferido por inestabilidad upstream), con vista transparente para OBS, panel de creador, capability tokens y módulo de alertas multimedia en Cloudflare R2. Construido sobre Elixir/OTP, Bandit, Mint y frontend estático; sin frameworks pesados, bots de escritura ni servicios de IA.
-
-**Estado:** F2 en cierre de deuda técnica (issues [#32–#55](https://github.com/tears-mysthrala/chat-overlay/issues/55)). El cierre histórico de [#21](https://github.com/tears-mysthrala/chat-overlay/issues/21) documenta su candidata de entonces; no acredita los cambios posteriores ni los requisitos pendientes de aislamiento y cuarentena. Ver [estado y evidencia actual](docs/verification.md), [operación](docs/operations.md) y [plataformas](docs/platforms.md).
+**F2 en curso** · La [matriz de evidencia](docs/verification.md) separa el cierre de [#21](https://github.com/tears-mysthrala/chat-overlay/issues/21) del corte de octubre y de la revisión documental sobre `2f26827`. El [backlog](docs/backlog.md) recoge las puertas pendientes. La instalación documentada separa frente y custodio mediante mTLS. Esta guía solo arranca la demo local.
 
 ## Probar con mensajes sintéticos
 
@@ -25,13 +20,13 @@ echo "CHAT_ENCRYPTION_KEY=$(openssl rand -hex 32)" > .env
 docker compose -p chat-overlay-demo up --build
 ```
 
-> **Conservación de la clave y persistencia:** La clave `CHAT_ENCRYPTION_KEY` cifra los tokens y estados OAuth en reposo (AES-256-GCM). Si se vinculan cuentas o se persisten perfiles (`config/local-profiles.json`), es imprescindible conservar la misma clave entre reinicios para poder descifrar los datos persistidos. En entornos de producción y en la release en contenedor, el sistema falla de inmediato (*fail-closed*) si `CHAT_ENCRYPTION_KEY` no se define, está vacía, tiene menos de 32 bytes o coincide con la clave por defecto de desarrollo. Compose fallará con un mensaje explicativo si la variable no está definida.
+> **Conservación de la clave y persistencia:** La clave `CHAT_ENCRYPTION_KEY` cifra los tokens y estados OAuth en reposo (AES-256-GCM). Si se vinculan cuentas o se persisten perfiles (`config/local-profiles.json`), es imprescindible conservar la misma clave entre reinicios para poder descifrar los datos persistidos. En entornos de producción y en la release con custodia de secretos, el sistema falla de inmediato (*fail-closed*) si `CHAT_ENCRYPTION_KEY` no se define, está vacía, tiene menos de 32 bytes o coincide con la clave por defecto de desarrollo. Compose fallará con un mensaje explicativo si la variable no está definida.
 
 Abre <http://127.0.0.1:4100/> para acceder al Panel de Creador o <http://127.0.0.1:4100/reader/demo> para la vista de lectura. Desde el panel puedes gestionar el enlace protegido de OBS Studio, probar las alertas de sonido con el reproductor integrado y simular la regeneración de tokens en caliente.
 
-El overlay para OBS (`/overlay/demo?token=...`) requiere un capability token válido de 32 bytes; si se omite el token, el overlay responde 401 Unauthorized con una pantalla informativa amigable.
+El perfil inicial de [demo](config/demo.json) carece de hash de capability. El overlay permite acceso sin token hasta que se configure. Tras regenerar el enlace, OBS necesita la nueva URL y el enlace anterior devuelve 401. Trata la URL completa como una credencial.
 
-La demo copia la configuración inicial a un directorio privado en RAM. Las mutaciones autenticadas se pierden al recrear el contenedor. Docker puede presentar al servidor la IP del puente en vez de loopback: en ese caso el panel exige sesión y la demo sin OAuth se limita al lector. Para probar el panel sin credenciales, usa Mix en loopback. Para cuentas reales, monta un directorio persistente escribible en `/state`, conserva la clave y elimina el comando de copia de la demo; no montes el archivo destino individualmente, porque la persistencia lo reemplaza mediante rename.
+La demo copia la configuración inicial a un directorio privado en RAM. Las mutaciones autenticadas se pierden al recrear el contenedor. Docker puede presentar al servidor la IP del puente en vez de loopback: en ese caso el panel exige sesión y la demo sin OAuth se limita al lector. Para probar el panel sin credenciales, usa Mix en loopback. Para perfiles privados, consulta [PostgreSQL y RLS](docs/postgres-storage.md) y [operación](docs/operations.md).
 
 Para detener la demo: `docker compose -p chat-overlay-demo down`.
 
@@ -47,14 +42,12 @@ PowerShell: `$env:CHAT_CONFIG='config/demo.json'; mix run --no-halt`. En ejecuci
 
 ## Configuración y Perfiles de Creador
 
-Los perfiles se configuran mediante JSON (`CHAT_CONFIG`). Cada perfil soporta:
+Compose usa `CHAT_STORAGE=json_demo` y `CHAT_CONFIG`. El custodio con `CHAT_STORAGE=postgres` rechaza `CHAT_CONFIG`. JSON no proporciona RLS.
 - Conectores de chat: Twitch (Helix + EventSub WebSocket) y YouTube (Data API v3 con autodescubrimiento y soporte multistream).
 - Capability Tokens: Hash SHA-256 en reposo y verificación en tiempo constante. Los enlaces de OBS se regeneran de forma atómica en caliente vía API o panel sin reiniciar el servidor.
-- Módulo multimedia: URLs externas (validadas contra SSRF) o subidas directas a Cloudflare R2 vía URLs prefirmadas SigV4 generadas en Erlang/OTP nativo (*Zero Server Footprint / Zero Egress Fees*).
-  - Variables de entorno opcionales: `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_CDN`.
-  - Seguridad estricta: Bloqueo determinista de archivos `.svg` para proteger Chromium/CEF en OBS Studio contra XSS.
+- [Multimedia](docs/media-storage.md) con almacenamiento local privado o R2 y [cuarentena](docs/media-quarantine.md). Las URL externas se comprueban al guardarlas. El navegador vuelve a resolver el destino y el servidor no inspecciona esos bytes.
 
-Los tokens de plataformas se inyectan en ejecución mediante variables de entorno `CHAT_*`; el JSON contiene los nombres de las variables, nunca los valores en plano. No incluyas secretos en URLs, commits o capturas.
+Los [lectores](docs/platforms.md) admiten credenciales del operador por referencia al entorno o cuentas OAuth vinculadas con renovación coordinada. No incluyas enlaces privados, firmas, tokens ni sus prefijos en logs, commits o capturas.
 
 ## Validación y Auditoría de Seguridad
 

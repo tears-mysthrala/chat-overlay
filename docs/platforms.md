@@ -1,4 +1,4 @@
-# Plataformas: preparación y límites de F1
+# Plataformas de lectura en F1 y F2
 
 Canal de referencia facilitado por Kalista: `gilraennr` en las tres plataformas. El cierre histórico #21 recoge lectura real de Twitch/YouTube; esta revisión no inspecciona credenciales ni repite conexiones reales. El estado actual debe verificarse por separado (#44). Esta guía no autoriza el registro de cuentas/apps, la publicación de un callback ni la transmisión de mensajes.
 
@@ -6,7 +6,9 @@ Canal de referencia facilitado por Kalista: `gilraennr` en las tres plataformas.
 
 Registrar una aplicación propia en el portal de desarrolladores y obtener un **user access token** por el flujo oficial con `user:read:chat`. No se requiere un bot escritor. Resolver el ID numérico del broadcaster y del usuario autorizado con Helix; configurar `client_id`, `user_id`, `channel` y `credential_env`. El conector valida identidad y scope al arrancar y al menos cada hora activa, abre EventSub WebSocket y registra cuatro eventos de chat/borrado. Máximo tres fuentes WebSocket por pareja client_id/user_id; compartir una fuente entre perfiles evita duplicar conexiones.
 
-La suscripción es una operación de control para recibir eventos, no envío de chat. La reconexión oficial conserva la sesión y drena mensajes pendientes; un corte que exige suscripción nueva vacía el historial local antes de reanudar. Los conectores de lectura mantienen credenciales de operador. F2 añade almacenamiento cifrado y refresh de cuentas vinculadas; integrarlo con futuros conectores/bot está en #47 y requiere aprobación F3. No confundir ambos caminos.
+La suscripción es una operación de control para recibir eventos, no envío de chat. La reconexión oficial conserva la sesión y drena mensajes pendientes; un corte que exige suscripción nueva vacía el historial local antes de reanudar.
+
+En F2, Twitch y YouTube pueden leer con una cuenta vinculada. La configuración de `reader_oauth_platforms` se aplica por perfil. [Net](../lib/chat_overlay/net.ex) pide el token al coordinador y vuelve a comprobar la vinculación. Una cuenta desvinculada no debe recuperar acceso mediante el entorno. Las [regresiones de lectores](../test/reader_credentials_test.exs) cubren aislamiento, caché y revocación. [#47](https://github.com/tears-mysthrala/chat-overlay/issues/47) mantiene pendiente la matriz de renovación y recuperación. Este permiso de lectura no autoriza bots.
 
 Los mensajes `channel.chat.message` pueden incluir `message.fragments` con emotes oficiales. El adaptador solo conserva `type`/`text`/`id` y descarta campos upstream (`emote_set_id`, `owner_id`, `format`). Recurso de terceros documentado y acotado (SEC-05): las imágenes se cargan desde `https://static-cdn.jtvnw.net` (CDN oficial de Twitch, solo `img-src`), construyendo la URL en el cliente a partir del `id` validado; sin ese `id` válido se muestra texto plano. Referencia: [EventSub channel.chat.message](https://dev.twitch.tv/docs/eventsub/eventsub-subscription-types/#channelchatmessage).
 
@@ -24,7 +26,7 @@ Para satisfacer el requerimiento **ARCH-07** sobre interfaces no documentadas al
 
 ## YouTube
 
-Habilitar YouTube Data API para una aplicación propia. Se admiten dos mecanismos de autenticación mediante la variable de entorno configurada en `credential_env`:
+Habilitar YouTube Data API para una aplicación propia. En la configuración de operador se admiten dos mecanismos de autenticación mediante la variable de entorno configurada en `credential_env`:
 1. **OAuth 2.0 Bearer token**: obtenido con scope `https://www.googleapis.com/auth/youtube.readonly` mediante el flujo oficial. Se envía mediante la cabecera `Authorization: Bearer <token>`.
 2. **Google Cloud API Key**: clave de API con restricción de API limitada estrictamente a `youtube.googleapis.com` (prefijo estándar `AIza`) y restricción de aplicación compatible con el entorno de despliegue (p. ej. restricción por direcciones IP de salida del host donde corre el servicio; si el entorno no admite IP estática por tratarse de un despliegue con IP dinámica o local, el control alternativo es restringir la cuota diaria del proyecto y limitar estrictamente el acceso a solo YouTube Data API v3). Se detecta automáticamente y se envía mediante la cabecera HTTP `X-Goog-Api-Key: <key>`, permitiendo lectura de chats públicos sin flujos de consentimiento de usuario bloqueados y sin exponer credenciales en parámetros de consulta URL (SEC-06).
 
@@ -41,7 +43,7 @@ Se consulta `liveChatMessages.list` con 200 resultados máximos, continuación y
 Motivación técnica y gobernanza:
 1. **Inestabilidad crítica de API upstream**: Durante el último año, la API de desarrolladores de Kick ha sufrido entre 4 y 5 modificaciones estructurales y de versionado (cambios incompatibles / breaking changes continuos entre v1 y v2), forzando a reconstruir periódicamente los clientes y aplicaciones de integración.
 2. **Fricción operativa y deuda técnica**: El modelo de suscripción mediante webhooks (`events:subscribe`) exige registro de aplicaciones en su portal de desarrolladores, validación de endpoints HTTPS con firma RSA y rotación recurrente de credenciales. La ausencia de garantías contractuales de estabilidad en los payloads genera un coste desproporcionado de mantenimiento para el proyecto en su fase inicial.
-3. **Decisión**: Para evitar acumular deuda técnica recurrente en componentes inestables, el operador Kalista ha dispuesto suspender y abandonar temporalmente el soporte de Kick en F1, concentrando el alcance de producción en la dualidad Twitch + YouTube (altamente estables y validados en directo). Si en fases futuras Kick consolida una API madura y con garantías de compatibilidad, se reevaluará su reincorporación mediante un ADR específico.
+3. **Decisión**: Para evitar acumular deuda técnica recurrente en componentes inestables, el operador Kalista ha dispuesto suspender y abandonar temporalmente el soporte de Kick en F1, concentrando el alcance de producción en la dualidad Twitch + YouTube. Si en fases futuras Kick consolida una API madura y con garantías de compatibilidad, se reevaluará su reincorporación mediante un ADR específico.
 4. **Referencia técnica archivada**: La especificación inicial contemplaba webhooks en `/hooks/kick` con firma RSA SHA-256 sobre `id.timestamp.cuerpo` y verificación de frescura de 5 minutos, con las limitaciones conocidas de no ofrecer borrado individual de mensajes. Esta implementación queda en reposo sin activación operativa.
 
 ## JSON del operador
@@ -58,7 +60,9 @@ Ejemplo estructural, **no listo para conectar**. Sustituir IDs antes de usarlo. 
 
 Los permisos dependen del flujo y contrato vigentes. Comprobar titularidad, scopes, condiciones de API/visualización y simulcasting en los portales oficiales al registrar. `overlay_platforms` permite reducir qué chats salen en la imagen emitida; el lector también es público y no ofrece una excepción a las políticas.
 
-## Validación en vivo pendiente
+## Evidencia y validación pendiente
+
+El [registro del 08-10-2026](workflows/deployment/runs/2026-10-08-debt-closeout.md) recoge OAuth Twitch y un mensaje en lector y OBS tras el corte. Falta repetir el callback de Google/YouTube en esa topología. Registrar por separado [pruebas web y OBS](https://github.com/tears-mysthrala/chat-overlay/issues/43), [mediciones en servidor candidato](https://github.com/tears-mysthrala/chat-overlay/issues/44) y [permisos, atribución y simulcasting](https://github.com/tears-mysthrala/chat-overlay/issues/45).
 
 Por plataforma: identidad/ID, lectura Unicode, offline, token inválido/caducado, cuota, reconexión, duplicados y eventos de borrado soportados. Registrar fecha, servidor y versiones sin tokens ni datos personales. El producto no envía mensajes para generar la prueba. Después: OBS real, CSP/transparencia, cierre/reapertura de fuente de navegador y pérdida/reanudación SSE.
 

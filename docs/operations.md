@@ -2,13 +2,17 @@
 
 ## Arranque, parada y actualización
 
-Usar Compose para la demo local o construir `docker build -t chat-overlay:<revision> .`. No publicar el puerto en interfaces externas antes de superar los gates. La demo puede montar configuración de solo lectura; F2 con mutaciones necesita una ruta privada escribible y no debe confirmar cambios si falla la persistencia (#56). No hay volumen de historial persistente de chats. `/health/live` confirma listener y `/health/ready` comprueba stores: no certifica conectividad upstream.
+Usar Compose para la demo local o construir `docker build -t chat-overlay:<revision> .`. No publicar el puerto en interfaces externas antes de superar los gates. La demo puede montar configuración de solo lectura; el backend JSON con mutaciones necesita un directorio privado escribible y no debe confirmar cambios si falla la persistencia (#56). No hay volumen de historial persistente de chats. `/health/live` confirma listener y `/health/ready` comprueba disponibilidad local: no certifica conectividad upstream.
 
 La imagen corre como UID/GID 65532. Compose elimina capacidades, impide nuevos privilegios, limita CPU a 2, memoria a 1 GiB y PID a 128, monta raíz de solo lectura y `/tmp` acotado. Desactiva distribución Erlang y vuelcos de crash a disco. La VM tiene dos schedulers y límites explícitos de procesos/puertos. No montar socket Docker, directorios del host o credenciales de otras aplicaciones.
 
 Para actualizar: conservar configuración y referencias secretas fuera de Git, construir y probar un nuevo digest, comparar SBOM/avisos, detener la instancia anterior y arrancar la nueva con los mismos límites. Rotar tokens cambiando el entorno o regenerando en caliente desde el panel; no imprimirlos ni pasarlos como argumentos de CLI.
 
+En la instalación separada, comprobar el [protocolo mTLS](custodian-protocol.md), la vigencia de certificados y las redes autorizadas. El frente no recibe la clave maestra ni credenciales de DB, OAuth o almacenamiento. El custodio selecciona [PostgreSQL](postgres-storage.md). Revisar TLS, cabeceras, buffering y logs en cada salto con datos sintéticos. El [corte de octubre](workflows/deployment/runs/2026-10-08-custodian-cutover-ui.md) solo acredita las comprobaciones allí descritas.
+
 ### Rollback de imagen y datos
+
+El procedimiento siguiente trata el documento de perfiles. Para PostgreSQL, coordinar antes la parada de escritores, exportación y restauración según el [procedimiento de migración](postgres-storage.md). Conciliar también el inventario con los bytes y las revocaciones posteriores.
 
 Antes de actualizar, registrar el digest aprobado de la imagen anterior y respaldar
 el documento y su clave mediante [recuperación](recovery.md). Si falla la candidata:
@@ -36,23 +40,25 @@ producción. La herramienta de recuperación prepara archivos, no selecciona im�
 El operador debe mantener TLS, proxy sin buffering SSE, segmentación y límites de conexión/rate a la entrada. Las IP reenviadas no son identidad. No registrar contenido de chat, credenciales, cookies ni URLs con capabilities/firmas, tampoco sus prefijos; los estados públicos omiten detalles de credenciales y errores upstream. Los mensajes de chat se retienen hasta 30 minutos/100 por perfil en RAM.
 
 - **Capability Tokens para OBS**: Las URLs de overlay `/overlay/:handle?token=<token>` y de eventos `/events/:handle?token=<token>&view=overlay` exigen el capability cuando el perfil lo tiene configurado; la compatibilidad con perfiles sin hash no implica privacidad. El valor generado tiene 32 bytes URL-safe.
-- **Revocación en caliente**: Desde el Panel de Creador (`/`) o mediante `POST /api/profiles/:handle/token/regenerate`, el token se regenera de forma atómica. El token previo queda revocado de inmediato en memoria y disco; cualquier nueva conexión, reconexión o recarga de la fuente en OBS con el token revocado es rechazada con 401 Unauthorized (mostrando la pantalla de aviso amigable en el navegador), sin interrumpir la ingestión de chat de las plataformas ni reiniciar el nodo.
+- **Revocación en caliente**. Al regenerar desde el panel, sustituir el enlace en OBS. Comprobar el cierre del SSE de overlay abierto, el rechazo 401 al reconectar con la URL anterior y el acceso con la nueva. Borrar un perfil desconecta también al lector. Cerrar sesión y revocar permisos upstream son operaciones distintas.
 - **Panel de Creador**: Accesible en `/`. Proporciona gestión de tokens con aviso previo de revocación, botón de copia rápida, configuración de alertas multimedia y reproductor de prueba de sonido integrado.
 
-## Módulo Multimedia (Cloudflare R2 y URLs Externas)
+## Multimedia local, R2 y URL externas
 
-- **Variables de entorno R2 (obligatorias si se pretende usar el módulo; no activarlo antes de resolver #49)**:
+Con `MEDIA_STORAGE=local`, el servidor retransmite la subida al coordinador privado. El límite global local por defecto es 256 MiB (`MEDIA_LOCAL_MAX_BYTES`). Revisar también el espacio de disco y la [aceptación local](workflows/deployment/runs/2026-10-09-local-media-acceptance.md).
+
+El selector por defecto es `r2`. Configurarlo requiere separar las credenciales de cuarentena (`R2_QUARANTINE_BUCKET`, `R2_QUARANTINE_ACCESS_KEY_ID`, `R2_QUARANTINE_SECRET_ACCESS_KEY`) y las de salida. Consultar [cuarentena](media-quarantine.md) antes de cualquier activación. La lista siguiente solo cubre la configuración de salida.
   - `R2_ENDPOINT`: Endpoint S3 compatible de Cloudflare R2 (p. ej. `https://<account_id>.r2.cloudflarestorage.com`).
   - `R2_BUCKET`: Nombre del bucket de Cloudflare R2.
   - `R2_ACCESS_KEY_ID`: Identificador de clave de acceso SigV4.
   - `R2_SECRET_ACCESS_KEY`: Clave de acceso secreta SigV4.
   - `R2_PUBLIC_CDN`: Dominio base público del bucket o CDN (p. ej. `https://media.mysthrala.com`).
-- **Arquitectura Zero Server Footprint**: El servidor Elixir genera URLs prefirmadas PUT compatibles con AWS SigV4 de forma nativa en OTP (`POST /api/media/presign`). El cliente sube el archivo multimedia directamente a Cloudflare R2 sin consumir ancho de banda de red ni memoria en el backend.
+- El navegador sube el original al bucket privado con PUT firmado. El coordinador lee bytes, valida la salida y publica el resultado normalizado. Quedan por validar la cuenta R2 real, sus permisos, el coste y la limpieza efectiva.
 - **Límites y restricciones de seguridad**:
-  - Audios: `.mp3`, `.ogg`, `.wav`, `.webm` (máximo 2 MB por archivo).
-  - Imágenes/emojis: `.webp`, `.png`, `.gif` (máximo 512 KB por archivo).
+  - Audios: `.mp3`, `.ogg`, `.wav`, `.webm` (máximo 2 MiB por archivo).
+  - Imágenes/emojis: `.webp`, `.png`, `.gif` (máximo 512 KiB por archivo).
   - **Prohibición estricta de `.svg`**: Rechazado deterministamente por extensión declarada; no prueba el formato real ni neutraliza por sí sola XSS.
-  - Candidata #57: cuota por perfil (10 MiB), incluidos activos, reservas y limpieza pendiente. Ver [inventario y límites](media-storage.md).
+  - [MediaLedger](../lib/chat_overlay/media_ledger.ex) admite hasta 12 entradas por perfil y 128 en total al reservar. La cuota predeterminada es 10 MiB por perfil. Incluye reservas, activos y retirados pendientes de limpieza. La normalización requiere espacio adicional para la salida. No inferir el uso físico del bucket a partir de `storage_used_bytes`. Ver [inventario](media-storage.md), [#32](https://github.com/tears-mysthrala/chat-overlay/issues/32) y [#48](https://github.com/tears-mysthrala/chat-overlay/issues/48).
   - URLs externas: se comprueba HTTPS/extensión y DNS al guardarlas. El navegador resuelve de nuevo; esa comprobación no fija su destino futuro ni inspecciona bytes.
 
 ## Vulnerabilidades y gates
@@ -65,7 +71,4 @@ Registro histórico de #21 (30-09-2026; no repetido sobre la candidata actual): 
 
 Consultar [verificación por candidata](verification.md), [recuperación](recovery.md)
 y [deuda #55](https://github.com/tears-mysthrala/chat-overlay/issues/55).
-SEC-13 (#51), SEC-17 (#49), eliminación integral (#48), cobertura ASVS (#42) y
-validación web/OBS actual (#43) siguen abiertos. El diseño propuesto está en
-[ADR 0005](adr/0005-f2-isolation-and-quarantine-proposal.md), sin aprobación todavía.
-No usar los resultados históricos como autorización para publicar.
+La [aceptación de SEC-13](workflows/deployment/runs/2026-10-09-persistence-acceptance.md) se registró el 09-10-2026. Siguen abiertos SEC-17 (#49), eliminación integral (#48), revisión ASVS (#42), navegador y OBS (#43), proxy y CSP (#39/#69) y operación continua (#38). La evidencia histórica no autoriza publicar.
