@@ -1,7 +1,6 @@
 # Protocolo privado v1 — Refs #39
 
-Estado: transporte y handlers implementados en la candidata; validación en curso.
-No está habilitado en Benten. Aprobación de ADR0008: Kalista, 07-10-2026.
+Kalista aprobó ADR 0008 el 07-10-2026. El [registro del corte](workflows/deployment/runs/2026-10-08-custodian-cutover-ui.md) documenta la activación del frente y el custodio separados el 08-10-2026. Sigue abierta la validación operativa de #39.
 
 El canal interno usa TLS mutuo y una CA dedicada. No hay distribución Erlang,
 deserialización de términos ni URL de destino elegida por el visitante. Los

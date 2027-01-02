@@ -2,7 +2,7 @@
 
 **Proyecto:** `chat-overlay` · **Responsable del producto y aprobación final:** Kalista
 **Versión del documento:** 1.3 · **Fecha de referencia:** 2026-09-30
-**Estado:** F0/F1 con entregas históricas; F2 en cierre de deuda técnica. El cierre de #21 se conserva como evidencia de aquella candidata, no como acreditación de todos los controles actuales. Ver #55 y `docs/verification.md`.
+**Revisión documental del 02-01-2027 sobre `2f26827` ([#41](https://github.com/tears-mysthrala/chat-overlay/issues/41)).** Se conserva la fecha de la versión 1.3. Los cierres de F1 (#15) y de la candidata F2 (#21) son históricos. El [backlog](docs/backlog.md) distingue integraciones, aceptaciones y decisiones pendientes.
 **Fase autorizada vigente:** F2, incluida la deuda cuya finalización pidió Kalista el 02-10-2026. OAuth/sesiones/refresh forman parte de la base existente. F3–F4, nuevas dependencias/arquitectura y publicación requieren las aprobaciones específicas indicadas en este contrato; no hay autorización de despliegue.
 
 ## 0. Lectura y reglas de decisión
@@ -21,7 +21,7 @@ Los identificadores `PROD-*`, `ARCH-*`, `REL-*`, `SEC-*`, `DEV-*`, `SUP-*` y `CO
 
 **PROD-01.** Construimos un servicio web autoalojado y dockerizado que reúne mensajes de Twitch y YouTube (con Kick formalmente diferido según directriz del operador por inestabilidad de API upstream) en un overlay de solo lectura para OBS y en una vista de lectura para el creador. El usuario introduce una URL: no instala Chatterino, plugins, extensiones ni ejecutables del proyecto.
 
-Dirección prevista, aún no acreditada como desplegada:
+Ejemplo de URL configurable. El [corte del 08-10-2026](docs/workflows/deployment/runs/2026-10-08-custodian-cutover-ui.md) documenta una instalación HTTPS concreta. Su estado actual no se ha consultado.
 
 ```text
 https://chat.mysthrala.com/overlay/<handle>
@@ -46,8 +46,8 @@ Revisar fuentes y licencias antes de reutilizar; registrar commit de origen y ca
 | Fase | Alcance | Condición de salida o activación |
 | --- | --- | --- |
 | F0: fundamento | Trazabilidad, esqueleto mínimo, CI, amenaza inicial, contrato de eventos y una prueba técnica limitada de conectores. | PR revisable, ejecución local reproducible y riesgos concretos identificados. No es un lanzamiento público. |
-| F1: overlay | Lectores autónomos de Twitch y YouTube, normalización, SSE, vista OBS, estados, borrados y recuperación. Kick diferido por inestabilidad de API. | **Completado y verificado (issue #15).** Pruebas funcionales, de seguridad, de carga sintética (p95 49 ms) y validación en vivo en OBS Studio 32.2.2. |
-| F2: creador | Perfiles privados, acceso, permisos, vinculación de cuentas y almacenamiento persistente. Módulo multimedia (Cloudflare R2 + URLs externas). | **Deuda en curso (#32, #40–#43, #48–#51; índice #55).** Cierre histórico #21 y OBS #19/PR #20 conservados. OAuth, sesiones y renovación tienen regresiones automatizadas; PostgreSQL/RLS de SEC-13 probado con rol/pool/producto reales y despliegue documentado en PR67; aceptación conciliada en PR78. Cuarentena global SEC-17 pendiente #49. Ver [verificación](docs/verification.md). |
+| F1: overlay | Lectores autónomos de Twitch y YouTube, normalización, SSE, vista OBS, estados, borrados y recuperación. Kick diferido. | #15 documenta OBS 32.2.2 y carga sintética (p95 49 ms). Continúan las puertas de publicación de #4. |
+| F2: creador | Perfiles privados, acceso, vinculación, persistencia y multimedia local, R2 o URL externa. | #19/PR #20 y #21 documentan la candidata de septiembre. La [matriz de evidencia](docs/verification.md) recoge OAuth de lectura, custodio, PostgreSQL/RLS, recuperación y alertas manuales. Quedan aceptación de cuotas y cuarentena, baja integral, pruebas web y revisión de seguridad (#32, #39, #42–#44, #47–#49). |
 | F3: bot | Comandos, reglas y acciones autorizadas por plataforma, custodia de tokens y límites compartidos. | Autorización específica; separación lectura/escritura y pruebas de credenciales, permisos e idempotencia. |
 | F4: contenido ampliado | Subidas o personalización avanzada; runners solo cuando una función lo necesite. | Caso de uso aprobado y amenaza adicional evaluada. No implica autorizar scripts arbitrarios. |
 
@@ -261,9 +261,9 @@ Crear documentos cuando su fase lo requiera; no llenar el repositorio de plantil
 | `SECURITY.md` / `docs/operations.md` | Antes de piloto público: contacto, soporte, respuesta, actualización, rollback y restauración cuando haya datos durables. |
 | `docs/agent-handoff.md` | Estado operativo breve, issue/PR/worktree, lo probado, bloqueos y siguiente paso; nunca sustituye a GitHub. |
 
-**Primer issue sugerido, aún no creado:** «Bootstrap: contrato, workflow trazable y base ejecutable F0». Verificar `origin`, fase y permisos; crear el issue real; abrir su worktree. Incorporar estos documentos sin sobrescribir archivos existentes y establecer plantillas de issue/PR, controles de trazabilidad y CI mínimo.
+**Arranque histórico.** La propuesta «Bootstrap: contrato, workflow trazable y base ejecutable F0» precedió a la autorización de #3. La prueba técnica F0 se limitaba a acceso y eventos representativos. Para continuar, consultar el [handoff](docs/agent-handoff.md) y el issue vigente. No publicar DNS, modificar el túnel real, conectar cuentas privadas ni desplegar producción como parte implícita del bootstrap.
 
-Después, crear issues separados y pequeños para contrato de eventos, simulador, validación técnica de cada plataforma y lector/visor. La prueba técnica F0 se limita a resolver acceso y eventos representativos; no autoriza construir F2–F4. No publicar DNS, modificar el túnel real, conectar cuentas privadas ni desplegar producción como parte implícita del bootstrap.
+**Decisiones reservadas a Kalista.** Revisar la separación entre lectura y alta de cuentas (SEC-09/12/14), la exposición de credenciales en enlaces y almacenamiento del navegador (SEC-10), la reautenticación y retención tras baja (SEC-14, COMP-07) y el riesgo residual del coordinador y la cuarentena (SEC-17). El despliegue registrado no concede excepciones ni autoriza nuevas publicaciones. Los requisitos anteriores siguen vigentes.
 
 **Handoff obligatorio al terminar:** issue real; rama, ruta y PR si existe; cambios concretos; comandos ejecutados/resultados; pruebas pendientes; bloqueos/riesgos; siguiente acción. Si no pudo ejecutarse una prueba o crear una PR, indicarlo. Si una plataforma solo funciona en fixtures, marcarla «no validada en vivo».
 
